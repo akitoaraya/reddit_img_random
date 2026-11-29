@@ -18,6 +18,7 @@
     - Only Video：Reddit の動画（v.redd.it、2017年〜）を音付きで再生。ブラウザ標準の操作バー付きで、音量・ミュートは次の動画にも引き継ぐ。動画は重いので先読みは4本まで（2本ずつ）、1本見つかった時点で表示。音なしと分かっている投稿（`has_audio: false` や GIF 扱いのもの）は除外
     - Only Meme：r/memes、r/dankmemes、r/me_irl、r/AdviceAnimals、r/wholesomememes
     - Only Anime：r/awwnime、r/Animemes、r/animenocontext、r/Animewallpaper、r/AnimeART
+    - Twitter / Twitter Image / Twitter Video：Reddit に直接リンクで投稿された Twitter の画像（`pbs.twimg.com/media/…`）と動画（`video.twimg.com/ext_tw_video/…`・`amplify_video/…` の mp4、2015年〜、音付き・操作バー付き）。Twitter のIDは時刻順でランダムではないため、ファイル名での絞り込みはせず、期間の長さだけを自動調整する。「Twitter」は画像と動画を混ぜる（先読み8件）
   - 右（NSFW）
     - Show NSFW：すべて
     - Hide NSFW：アーカイブで NSFW でないと分かっている投稿だけ

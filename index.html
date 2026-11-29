@@ -163,6 +163,9 @@
     <option value="video">Only Video</option>
     <option value="meme">Only Meme</option>
     <option value="anime">Only Anime</option>
+    <option value="twitter">Twitter</option>
+    <option value="twimage">Twitter Image</option>
+    <option value="twvideo">Twitter Video</option>
   </select></label>
   <h1>Random <span>Reddit</span></h1>
   <label id="nsfwBox" class="dd"><span id="nsfwLabel">Show NSFW</span><select id="nsfwSel" aria-label="NSFW">
@@ -211,8 +214,13 @@ const QUEUE_READY = 3;      // hits needed before the first image is shown
 const QUEUE_MAX = 15;       // keep this many images preloaded in the background
 // videos (Only Video) are heavy: preload only a few, a couple at a time, and start with one
 const VIDEO_QUEUE_MAX = 4, VIDEO_LOADING_MAX = 2;
-const queueMax = () => filter === "video" ? VIDEO_QUEUE_MAX : QUEUE_MAX;
-const readyCount = () => filter === "video" ? 1 : QUEUE_READY;
+const videoFilter = () => filter === "video" || filter === "twvideo";
+const queueMax = () => videoFilter() ? VIDEO_QUEUE_MAX : filter === "twitter" ? 8 : QUEUE_MAX;  // (Twitter mixes in videos)
+const readyCount = () => videoFilter() ? 1 : QUEUE_READY;
+// Twitter: images / videos that were posted to Reddit as direct links
+const TW_IMG = "https://pbs.twimg.com/media/";
+const TW_VIDS = ["https://video.twimg.com/ext_tw_video/", "https://video.twimg.com/amplify_video/"];
+const TW_VIDEO_FROM = Date.UTC(2015, 0, 1) / 1000;
 const VIDEO_FROM = Date.UTC(2017, 5, 1) / 1000;   // Reddit-hosted video (v.redd.it) starts mid-2017
 const HLS_SRC = "https://cdn.jsdelivr.net/npm/hls.js@1.5.20/dist/hls.min.js";
 const POOL_LOW = 60;        // fetch more when fewer candidates than this remain
@@ -274,22 +282,29 @@ const seen = new Set();
 //   reddit: id = file name on i.redd.it   → https://i.redd.it/{id} (a .gif animates as is)
 //   vreddit: id = v.redd.it video id      → its HLS playlist (video + sound), played with controls
 const keyOf = (c) => c.kind + ":" + c.id;
+//   twimg:   id = Twitter image id         → https://pbs.twimg.com/media/{id}?format={fmt}&name=medium
+//   twvid:   id = path on video.twimg.com  → the mp4 (with sound), played with controls
 const isVReddit = (c) => c.kind === "vreddit";
-const isVideo = (c) => (c.kind === "imgur" && c.anim) || isVReddit(c);
+const isSoundVideo = (c) => isVReddit(c) || c.kind === "twvid";
+const isVideo = (c) => (c.kind === "imgur" && c.anim) || isSoundVideo(c);
+const twImg = (c, name) => `https://pbs.twimg.com/media/${c.id}?format=${c.fmt || "jpg"}&name=${name}`;
 const srcOf = (c) => c.kind === "reddit" ? `https://i.redd.it/${c.id}`
+  : c.kind === "twimg" ? twImg(c, "medium") : c.kind === "twvid" ? `https://video.twimg.com/${c.id}`
   : isVReddit(c) ? (c.hls || `https://v.redd.it/${c.id}/HLSPlaylist.m3u8`)
   : isVideo(c) ? `https://i.imgur.com/${c.id}.mp4` : `https://i.imgur.com/${c.id}h.jpg`;
 const fullOf = (c) => c.kind === "reddit" ? `https://i.redd.it/${c.id}`
+  : c.kind === "twimg" ? twImg(c, "orig") : c.kind === "twvid" ? `https://video.twimg.com/${c.id}`
   : isVReddit(c) ? `https://v.redd.it/${c.id}`
   : isVideo(c) ? `https://i.imgur.com/${c.id}.mp4` : `https://i.imgur.com/${c.id}.jpg`;
 const PLAY_THUMB = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="#333"/><path d="M15 12l14 8-14 8z" fill="#bbb"/></svg>');
 const thumbOf = (c) => c.kind === "reddit" ? `https://i.redd.it/${c.id}`
+  : c.kind === "twimg" ? twImg(c, "thumb") : c.kind === "twvid" ? PLAY_THUMB
   : isVReddit(c) ? (c.thumb || PLAY_THUMB) : `https://i.imgur.com/${c.id}b.jpg`;
 
 // ===== persistence: keep unshown candidate IDs (not images) across reloads =====
 function saveCandidates() {
   try {
-    const strip = (c) => ({ kind: c.kind, id: c.id, anim: !!c.anim, date: c.date ? +c.date : null, sub: c.sub, post: c.post, title: c.title, nsfw: c.nsfw, hls: c.hls, fb: c.fb, thumb: c.thumb });
+    const strip = (c) => ({ kind: c.kind, id: c.id, anim: !!c.anim, date: c.date ? +c.date : null, sub: c.sub, post: c.post, title: c.title, nsfw: c.nsfw, hls: c.hls, fb: c.fb, thumb: c.thumb, fmt: c.fmt });
     // pool is grouped by moment: shuffle it so the restored list is already well mixed
     const rest = pool.filter(c => !c.restored);
     for (let i = rest.length - 1; i > 0; i--) {
@@ -305,7 +320,7 @@ function restoreCandidates() {
   try {
     const list = JSON.parse(localStorage.getItem(storeKey()) || "[]");
     for (const c of list) {
-      if (!c || !c.id || !["imgur", "reddit", "vreddit"].includes(c.kind)) continue;
+      if (!c || !c.id || !["imgur", "reddit", "vreddit", "twimg", "twvid"].includes(c.kind)) continue;
       if (seen.has(keyOf(c)) || seen.has("v:" + keyOf(c)) || !allowed(c)) continue;
       seen.add(keyOf(c));
       const date = c.date ? new Date(c.date) : null;
@@ -323,6 +338,10 @@ document.addEventListener("visibilitychange", () => {
 const IMGUR_RE = /^https?:\/\/i\.imgur\.com\/([A-Za-z0-9]{5,8})\.(jpe?g|png|gifv?|mp4|webp)(?:[?#].*)?$/i;
 const REDDIT_RE = /^https?:\/\/i\.redd\.it\/([A-Za-z0-9_-]+\.(?:jpe?g|png|gif|webp))(?:[?#].*)?$/i;
 const VREDDIT_RE = /^https?:\/\/v\.redd\.it\/([A-Za-z0-9]+)\/?(?:[?#].*)?$/i;
+// pbs.twimg.com/media/ID.jpg, …/ID.jpg:large, …/ID?format=jpg&name=orig
+const TWIMG_RE = /^https?:\/\/pbs\.twimg\.com\/media\/([A-Za-z0-9_-]{8,24})(?:\.(jpe?g|png|webp))?(?::[a-z]+)?(?:\?([^#]*))?$/i;
+// video.twimg.com/ext_tw_video/123/pu/vid/1280x720/abc.mp4 (and amplify_video, avc1/ variants)
+const TWVID_RE = /^https?:\/\/video\.twimg\.com\/((?:ext_tw_video|amplify_video)\/\d+\/(?:pu\/)?vid\/(?:avc1\/)?(?:\d+x\d+\/)?[A-Za-z0-9_-]+\.mp4)(?:\?[^#]*)?$/i;
 function parseUrl(url) {
   let m = IMGUR_RE.exec(url || "");
   if (m) {
@@ -334,6 +353,13 @@ function parseUrl(url) {
   if (m) return { kind: "reddit", id: m[1], anim: /\.gif$/i.test(m[1]) };
   m = VREDDIT_RE.exec(url || "");
   if (m) return { kind: "vreddit", id: m[1], anim: true };
+  m = TWIMG_RE.exec(url || "");
+  if (m) {
+    const f = (m[2] || (/(?:^|&)format=(jpe?g|png|webp)/i.exec(m[3] || "") || [])[1] || "jpg").toLowerCase();
+    return { kind: "twimg", id: m[1], fmt: f === "jpeg" ? "jpg" : f };
+  }
+  m = TWVID_RE.exec(url || "");
+  if (m) return { kind: "twvid", id: m[1], anim: true };
   return null;
 }
 
@@ -435,7 +461,11 @@ async function querySource(source, year) {
   const extra = requestExtra();
   const t = tuneOf(source, year, extra);
   const y0 = Math.max(START, Date.UTC(year, 0, 1) / 1000,
-    source.includes("v.redd.it") ? VIDEO_FROM : source.includes("i.redd.it") ? REDDIT_FROM : 0);
+    source.includes("v.redd.it") ? VIDEO_FROM : source.includes("i.redd.it") ? REDDIT_FROM
+    : source.includes("video.twimg") ? TW_VIDEO_FROM : 0);
+  // Twitter ids are not random (they start with the time), so adding random characters
+  // would just miss: ask for the plain prefix and only make the period shorter instead
+  const noThin = source.includes("twimg.com");
   const y1 = Math.min(lastDay(), Date.UTC(year + 1, 0, 1) / 1000);
   if (y1 - y0 < 86400) return [];
   const span = Math.min(y1 - y0, t.span * 86400);
@@ -444,9 +474,10 @@ async function querySource(source, year) {
   const t0 = Date.now();
   stat(year, "req");
   try {
-    const list = await queryWindow(source + randChars(t.n, alphabet), after, Math.floor(after + span), extra);
+    const list = await queryWindow(source + (noThin ? "" : randChars(t.n, alphabet)), after, Math.floor(after + span), extra);
     // a full page means the results stopped early in the period: thin more next time
-    if (list.length >= 100) t.n++;
+    if (noThin) { if (list.length >= 100) t.span /= 2; else if (list.length < 30) t.span *= 1.5; }
+    else if (list.length >= 100) t.n++;
     else if (list.length < 30 && t.span >= SPAN_MAX) t.n--;
     else if (list.length < 30) t.span *= 1.5;      // too few: look at a longer period
     if (Date.now() - t0 < 4000 && list.length < 100) t.span *= 1.2;
@@ -465,7 +496,10 @@ async function querySource(source, year) {
   }
 }
 
-const activeYears = () => filter === "video" ? YEARS.filter(y => Date.UTC(y + 1, 0, 1) / 1000 > VIDEO_FROM) : YEARS;
+const activeYears = () => {
+  const from = filter === "video" ? VIDEO_FROM : filter === "twvideo" ? TW_VIDEO_FROM : 0;
+  return YEARS.filter(y => Date.UTC(y + 1, 0, 1) / 1000 > from);
+};
 // the year with the fewest candidates waiting (ties broken at random)
 function pickYear() {
   const now = Date.now(), count = {};
@@ -486,6 +520,9 @@ function pickYear() {
 // then holds up only itself, never the others.
 function sourcesFor(year) {
   if (filter === "video") return ["https://v.redd.it/"];
+  if (filter === "twimage") return [TW_IMG];
+  if (filter === "twvideo") return TW_VIDS;
+  if (filter === "twitter") return [TW_IMG, TW_IMG, ...TW_VIDS];   // images are more common
   // i.redd.it starts in 2016; plain-http imgur links had mostly disappeared by 2017
   return SOURCES.filter(s => s.includes("redd.it") ? Date.UTC(year + 1, 0, 1) / 1000 > REDDIT_FROM
                                                    : !s.startsWith("http:") || year < 2017);
@@ -754,7 +791,7 @@ async function worker(myGen) {
       // when the archive is back, fallback images may be replaced by real Reddit ones
       const full = () => {
         const used = pool.length ? queue.filter(q => !q.fallback).length : queue.length;
-        return used + loadingNow() >= queueMax() || (filter === "video" && loadingNow() >= VIDEO_LOADING_MAX);
+        return used + loadingNow() >= queueMax() || (videoFilter() && loadingNow() >= VIDEO_LOADING_MAX);
       };
       if (full()) { lastProgress = Date.now(); await sleep(400); continue; }
       if (Date.now() < imgCooldownUntil) { lastProgress = Date.now(); await sleep(500); continue; }
@@ -864,11 +901,11 @@ function show(c, fromHistory = false) {
     if (!v) { v = makeVideo(isVReddit(c) ? null : srcOf(c)); if (isVReddit(c)) attachVReddit(v, c); }
     if (old !== v) {
       stopVideo(old); v.id = "video";
-      if (!isVReddit(c)) v.addEventListener("click", openViewer);
+      if (!isSoundVideo(c)) v.addEventListener("click", openViewer);
       old.replaceWith(v);
     }
     v.hidden = false;
-    if (isVReddit(c)) {
+    if (isSoundVideo(c)) {
       // with sound and the browser's own controls; remember the viewer's volume / mute
       v.controls = true; v.loop = false;
       const vol = loadVolume();
@@ -891,6 +928,8 @@ function show(c, fromHistory = false) {
   loading.hidden = true;
   const parts = [c.kind === "reddit" ? A(`https://i.redd.it/${c.id}`, `i.redd.it/${c.id}`)
     : isVReddit(c) ? A(`https://v.redd.it/${c.id}`, `v.redd.it/${c.id}`) + (c.silent ? " (no sound)" : "")
+    : c.kind === "twimg" ? A(fullOf(c), `pbs.twimg.com/media/${c.id}`)
+    : c.kind === "twvid" ? A(fullOf(c), "video.twimg.com/" + c.id.split("/").slice(0, 2).join("/"))
     : A(`https://imgur.com/${c.id}`, `imgur.com/${c.id}`)];
   if (c.date) parts.push(esc(c.date.toISOString().slice(0, 10)));
   if (c.post) parts.push(A(c.post, `r/${c.sub}`));
@@ -947,6 +986,9 @@ const contentOk = (c) => {
   switch (filter) {
     case "gif": return !!c.anim && !isVReddit(c);
     case "video": return isVReddit(c);
+    case "twitter": return c.kind === "twimg" || c.kind === "twvid";
+    case "twimage": return c.kind === "twimg";
+    case "twvideo": return c.kind === "twvid";
     case "meme": return MEME_SET.has(String(c.sub || "").toLowerCase());
     case "anime": return ANIME_SET.has(String(c.sub || "").toLowerCase());
     default: return true;
@@ -954,7 +996,7 @@ const contentOk = (c) => {
 };
 const nsfwOk = (c) => nsfwMode === "hide" ? c.nsfw === false : nsfwMode === "only" ? c.nsfw === true : true;
 const allowed = (c) => contentOk(c) && nsfwOk(c);
-const FILTERS = ["all", "gif", "video", "meme", "anime"];
+const FILTERS = ["all", "gif", "video", "meme", "anime", "twitter", "twimage", "twvideo"];
 const NSFW_MODES = ["show", "hide", "only"];
 function initFilter() {
   try {
