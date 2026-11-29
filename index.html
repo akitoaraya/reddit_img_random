@@ -180,20 +180,20 @@ const SOURCES = ["https://i.redd.it/", "https://i.imgur.com/", "http://i.imgur.c
 const REDDIT_FROM = Date.UTC(2016, 4, 1) / 1000;  // i.redd.it did not exist before this
 const QUEUE_READY = 3;      // hits needed before the first image is shown
 const QUEUE_MAX = 15;       // keep this many images preloaded in the background
-const POOL_LOW = 60;        // fetch another random moment when fewer candidates than this remain
-const MIN_ERAS = 4;         // …or when the pool holds fewer different periods than this
+const POOL_LOW = 60;        // fetch more when fewer candidates than this remain
+const MIN_YEARS = 8;        // …or when the pool covers fewer different years than this
 const PER_REFILL = 50;      // use at most this many posts from one refill
 const SPAN_MAX = 365;       // each refill looks at up to this many days from a random moment
 const SPAN_MIN = 7;         // (shrunk automatically if such long queries are slow)
-const MAX_REFILLS = 2;      // archive requests in parallel (only while the archive is healthy)
+const MAX_REFILLS = 3;      // archive requests in parallel (only while the archive is healthy)
 const WORKERS = 6;
 const API_TIMEOUT = 12000;  // never wait forever for the archive
 const IMG_TIMEOUT = 10000;
 const DECODE_MAX = 3000;
 const STALL_MS = 30000;     // watchdog: rebuild the search if nothing happens for this long
 const MIN_SIDE = 50;        // smaller than this = placeholder / broken
-const STORE_KEY = "randomReddit.candidates.v2";
-try { localStorage.removeItem("randomReddit.candidates.v1"); } catch {} // v1 lists were biased to 1-2 moments
+const STORE_KEY = "randomReddit.candidates.v3";
+try { ["randomReddit.candidates.v1", "randomReddit.candidates.v2", "randomReddit.thin.v2"].forEach(k => localStorage.removeItem(k)); } catch {} // older lists were biased to a few years
 const NSFW_KEY = "randomReddit.hideNsfw";
 const CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
@@ -203,8 +203,8 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 // ===== state =====
 const queue = [];           // verified + downloaded, ready to show
-let pool = [];              // unverified candidates (c.era = which refill / period it came from)
-let eraSeq = 0, lastEra = -1;
+let pool = [];              // unverified candidates (c.year = which year it was posted in)
+let lastYear = -1;
 const refills = new Set();  // in-flight archive refills
 const inflight = new Set(); // AbortControllers of archive requests
 let apiFails = 0, apiCooldownUntil = 0;
@@ -245,9 +245,9 @@ function restoreCandidates() {
       if (!c || !c.id || (c.kind !== "imgur" && c.kind !== "reddit")) continue;
       if (seen.has(keyOf(c))) continue;
       seen.add(keyOf(c));
-      pool.push({ ...c, date: c.date ? new Date(c.date) : null, restored: true });
+      const date = c.date ? new Date(c.date) : null;
+      pool.push({ ...c, date, year: date ? date.getUTCFullYear() : -1, restored: true });
     }
-    pool.reverse();          // pop() takes the ones that were first in line
   } catch {}
 }
 addEventListener("pagehide", saveCandidates);
@@ -309,88 +309,149 @@ async function queryWindow(prefix, after, before) {
 // File names on i.redd.it / imgur are random, so "https://i.redd.it/k7" matches about 1/1296
 // of all posts, spread evenly over time. The same 100 results then cover days or weeks
 // instead of a few minutes: one request yields many different dates.
-// How many characters to add is learned per source and year from what comes back.
-const THIN_KEY = "randomReddit.thin.v2";
+// How many characters to add, and how long a period to ask for, are learned per source and
+// year: busy years (2020s i.redd.it) get shorter periods if a long one is too slow, instead
+// of timing out again and again and never showing up.
+//
+// Years are picked so that every year 2013-now gets its turn: each refill goes to the year
+// that currently has the fewest candidates waiting. A year that fails is retried later
+// (growing pause), never dropped.
+const THIN_KEY = "randomReddit.thin.v3";
 const ALNUM_LOWER = "abcdefghijklmnopqrstuvwxyz0123456789";
 const ALNUM = ALNUM_LOWER + "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-let thin = {}, spanDays = SPAN_MAX;
-try {
-  const t = JSON.parse(localStorage.getItem(THIN_KEY) || "{}") || {};
-  thin = t.thin || {};
-  if (t.spanDays >= SPAN_MIN && t.spanDays <= SPAN_MAX) spanDays = t.spanDays;
-} catch {}
+const FIRST_YEAR = new Date(START * 1000).getUTCFullYear();
+const lastDay = () => Date.now() / 1000 - 86400;
+const YEARS = [];
+for (let y = FIRST_YEAR; y <= new Date(lastDay() * 1000).getUTCFullYear(); y++) YEARS.push(y);
+let tune = {};              // "source|year" -> { n: extra prefix chars, span: days }
+try { tune = JSON.parse(localStorage.getItem(THIN_KEY) || "{}") || {}; } catch {}
+const yearState = {};       // year -> { busy, fails, until }
+for (const y of YEARS) yearState[y] = { busy: 0, fails: 0, until: 0 };
+const stats = {};           // for ?debug
+const stat = (y, k) => { (stats[y] = stats[y] || {})[k] = (stats[y][k] || 0) + 1; };
 function randChars(n, alphabet) {
   let r = "";
   for (let i = 0; i < n; i++) r += alphabet[Math.floor(Math.random() * alphabet.length)];
   return r;
 }
-async function querySource(source, after, before) {
-  const key = source + "|" + new Date(after * 1000).getUTCFullYear();
-  let n = thin[key] ?? (source.includes("redd.it") ? 4 : 3);
+function tuneOf(source, year) {
+  const k = source + "|" + year;
+  const t = tune[k] || (tune[k] = {});
+  if (!(t.n >= 0 && t.n <= 6)) t.n = source.includes("redd.it") ? 4 : 3;
+  // busy i.redd.it years start with a shorter period; both adapt from there
+  if (!(t.span >= SPAN_MIN && t.span <= SPAN_MAX)) t.span = source.includes("redd.it") && year >= 2018 ? 90 : SPAN_MAX;
+  return t;
+}
+async function querySource(source, year) {
+  const t = tuneOf(source, year);
+  const y0 = Math.max(START, Date.UTC(year, 0, 1) / 1000, source.includes("redd.it") ? REDDIT_FROM : 0);
+  const y1 = Math.min(lastDay(), Date.UTC(year + 1, 0, 1) / 1000);
+  if (y1 - y0 < 86400) return [];
+  const span = Math.min(y1 - y0, t.span * 86400);
+  const after = Math.floor(y0 + Math.random() * (y1 - y0 - span));
   const alphabet = source.includes("redd.it") ? ALNUM_LOWER : ALNUM;
   const t0 = Date.now();
+  stat(year, "req");
   try {
-    const list = await queryWindow(source + randChars(n, alphabet), after, before);
+    const list = await queryWindow(source + randChars(t.n, alphabet), after, Math.floor(after + span));
     // a full page means the results stopped early in the period: thin more next time
-    if (list.length >= 100) n++;
-    else if (list.length < 30) n--;
-    if (Date.now() - t0 < 4000) spanDays = Math.min(SPAN_MAX, spanDays * 1.2);
+    if (list.length >= 100) t.n++;
+    else if (list.length < 30 && t.span >= SPAN_MAX) t.n--;
+    else if (list.length < 30) t.span *= 1.5;      // too few: look at a longer period
+    if (Date.now() - t0 < 4000 && list.length < 100) t.span *= 1.2;
     return list;
   } catch (e) {
-    if (e && e.name === "AbortError") spanDays = Math.max(SPAN_MIN, spanDays / 2); // too slow: shorter period
+    if (e && e.name === "AbortError") {             // too slow: shorter period + narrower prefix
+      stat(year, "slow");
+      t.span /= 2.5;
+      if (t.span < SPAN_MIN * 4) t.n++;
+    } else stat(year, "err");
     throw e;
   } finally {
-    thin[key] = Math.max(0, Math.min(6, n));
-    try { localStorage.setItem(THIN_KEY, JSON.stringify({ thin, spanDays: Math.round(spanDays) })); } catch {}
+    t.n = Math.max(0, Math.min(6, t.n));
+    t.span = Math.round(Math.max(SPAN_MIN, Math.min(SPAN_MAX, t.span)));
+    try { localStorage.setItem(THIN_KEY, JSON.stringify(tune)); } catch {}
   }
 }
 
-async function refillPool() {
-  const end = Date.now() / 1000 - 86400;
-  const after = Math.floor(START + Math.random() * (end - START));
-  const before = Math.floor(Math.min(end, after + spanDays * 86400));
-  // ask every source for the same period, so old (imgur) and new (i.redd.it) eras mix naturally
-  const sources = SOURCES.filter(s => !s.includes("redd.it") || before > REDDIT_FROM);
-  const results = await Promise.allSettled(sources.map(s => querySource(s, after, before)));
-  if (results.every(r => r.status === "rejected")) {
-    apiFails++;
-    // back off: 2s, 4s, 8s … up to 60s, then keep retrying
-    apiCooldownUntil = Math.max(apiCooldownUntil, Date.now() + Math.min(60, 2 ** apiFails) * 1000);
-    return;
+// the year with the fewest candidates waiting (ties broken at random)
+function pickYear() {
+  const now = Date.now(), count = {};
+  for (const y of YEARS) count[y] = 0;
+  for (const c of pool) if (c.year in count) count[c.year]++;
+  let best = [], min = Infinity;
+  for (const y of YEARS) {
+    const s = yearState[y];
+    if (s.busy || now < s.until) continue;
+    if (count[y] < min) { min = count[y]; best = [y]; }
+    else if (count[y] === min) best.push(y);
   }
-  apiFails = 0;
-  let fresh = [];
-  for (const r of results) {
-    if (r.status !== "fulfilled") continue;
-    for (const post of r.value) {
+  return best.length ? best[Math.floor(Math.random() * best.length)] : null;
+}
+
+// One refill = one request: one source for one year. A slow source (busy years on i.redd.it)
+// then holds up only itself, never the others.
+function sourcesFor(year) {
+  // i.redd.it starts in 2016; plain-http imgur links had mostly disappeared by 2017
+  return SOURCES.filter(s => s.includes("redd.it") ? Date.UTC(year + 1, 0, 1) / 1000 > REDDIT_FROM
+                                                   : !s.startsWith("http:") || year < 2017);
+}
+async function refillPool() {
+  const year = pickYear();
+  if (year == null) { await sleep(300); return; }
+  const ys = yearState[year];
+  const list = sourcesFor(year);
+  const source = list[Math.floor(Math.random() * list.length)];
+  ys.busy++;
+  try {
+    let posts;
+    try {
+      posts = await querySource(source, year);
+    } catch (e) {
+      const limited = Date.now() < apiCooldownUntil;
+      // maybe only this year is slow: pause this year (growing), keep trying the others
+      ys.fails++;
+      ys.until = Date.now() + Math.min(120, 3 * 2 ** ys.fails) * 1000;
+      if (++apiFails >= 3 || limited) {
+        // everything is failing: back off 2s, 4s, 8s … up to 60s, then keep retrying
+        apiCooldownUntil = Math.max(apiCooldownUntil, Date.now() + Math.min(60, 2 ** (apiFails - 2)) * 1000);
+      }
+      return;
+    }
+    apiFails = 0;
+    let fresh = [];
+    for (const post of posts) {
       if (!post) continue;
       const ref = parseUrl(post.url);
       if (!ref || seen.has(keyOf(ref))) continue;
+      const date = post.created_utc ? new Date(post.created_utc * 1000) : null;
       fresh.push({
-        ...ref,
-        date: post.created_utc ? new Date(post.created_utc * 1000) : null,
+        ...ref, date,
+        year: date ? date.getUTCFullYear() : year,
         sub: post.subreddit || "",
         post: post.id ? `https://redd.it/${post.id}` : null,
         title: post.title || "",
         nsfw: !!post.over_18,
       });
     }
+    for (let i = fresh.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [fresh[i], fresh[j]] = [fresh[j], fresh[i]];
+    }
+    const dup = new Set();
+    fresh = fresh.filter(c => !dup.has(keyOf(c)) && dup.add(keyOf(c))).slice(0, PER_REFILL);
+    for (const c of fresh) { seen.add(keyOf(c)); stat(c.year, "posts"); }
+    pool.push(...fresh);
+    if (fresh.length) ys.fails = 0;
+    else ys.until = Date.now() + Math.min(60, 2 * 2 ** ++ys.fails) * 1000;  // nothing usable here right now
+  } finally {
+    ys.busy--;
   }
-  for (let i = fresh.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [fresh[i], fresh[j]] = [fresh[j], fresh[i]];
-  }
-  const dup = new Set();
-  fresh = fresh.filter(c => !dup.has(keyOf(c)) && dup.add(keyOf(c))).slice(0, PER_REFILL);
-  const era = ++eraSeq;
-  for (const c of fresh) { seen.add(keyOf(c)); c.era = era; }
-  pool.unshift(...fresh);   // restored candidates (end of array) are used first
-  if (!fresh.length) apiCooldownUntil = Math.max(apiCooldownUntil, Date.now() + 500);
 }
 
 function kickRefill() {
   const busy = [...refills].pop() || null;
-  const limit = apiFails ? 1 : MAX_REFILLS;   // after an error, one request at a time
+  const limit = apiFails >= 2 ? 1 : MAX_REFILLS;   // archive seems down: one request at a time
   if (refills.size >= limit || Date.now() < apiCooldownUntil) return busy;
   const f = refillPool().catch(() => {}).finally(() => refills.delete(f));
   refills.add(f);
@@ -406,37 +467,41 @@ function randomCandidate() {
   return { kind: "imgur", id, fallback: true };
 }
 
-// Pick from a different period (refill) than last time, then a random post in it
-// (whose dates are already spread over weeks), so consecutive images differ in year too.
+// Pick the year that has been used least so far (not the same as last time, ties at random),
+// then a random post of that year, so every year shows up about equally often.
+const usedByYear = {};
 function takeMixed() {
-  const eras = [...new Set(pool.map(c => c.era))];
-  const others = eras.length > 1 ? eras.filter(e => e !== lastEra) : eras;
-  const era = others[Math.floor(Math.random() * others.length)];
+  const years = [...new Set(pool.map(c => c.year))];
+  let others = years.length > 1 ? years.filter(y => y !== lastYear) : years;
+  const least = Math.min(...others.map(y => usedByYear[y] || 0));
+  others = others.filter(y => (usedByYear[y] || 0) <= least + 1);
+  const year = others[Math.floor(Math.random() * others.length)];
+  usedByYear[year] = (usedByYear[year] || 0) + 1;
   const idx = [];
-  pool.forEach((c, i) => { if (c.era === era) idx.push(i); });
+  pool.forEach((c, i) => { if (c.year === year) idx.push(i); });
   const i = idx[Math.floor(Math.random() * idx.length)];
   const c = pool[i];
   pool.splice(i, 1);
-  lastEra = era;
+  lastYear = year;
   return c;
 }
 function poolLow() {
   if (pool.length < POOL_LOW) return true;
-  return new Set(pool.map(c => c.era)).size < MIN_ERAS;
+  if (pool.length >= 150) return false;       // plenty waiting: don't keep asking just for more years
+  return new Set(pool.map(c => c.year)).size < Math.min(MIN_YEARS, YEARS.length);
 }
 
 async function nextCandidate(myGen) {
   while (myGen === gen) {
     if (pool.length) {
       if (poolLow()) kickRefill();                // refill ahead of time
-      if (pool[pool.length - 1].restored) return pool.pop();   // restored ones first
       return takeMixed();
     }
     const f = kickRefill();
     if (f) { await f; continue; }             // request finished (bounded by timeout)
     // archive is failing / rate limited: don't sit idle
-    if (apiFails >= 1 && !hideNsfw) return randomCandidate();
-    if (apiFails >= 1) lastProgress = Date.now();  // waiting on purpose, not stuck
+    if (apiFails >= 2 && !hideNsfw) return randomCandidate();
+    if (apiFails >= 2) lastProgress = Date.now();  // waiting on purpose, not stuck
     await sleep(Math.min(1000, Math.max(100, apiCooldownUntil - Date.now())));
   }
   return null;
@@ -500,6 +565,7 @@ async function worker(myGen) {
       lastProgress = Date.now();
       if (img && (fg !== filterGen || !allowed(c))) { img.src = ""; img = null; }  // toggled meanwhile
       if (img) {
+        stat(c.year, "hit");
         c.src = img.src;
         c.ref = img;            // keep the decoded image alive until it's shown
         queue.push(c);
@@ -563,7 +629,7 @@ let current = null;
 
 function show(c, fromHistory = false) {
   current = c;
-  if (!fromHistory) histList.push(c);
+  if (!fromHistory) { histList.push(c); stat(c.year, "shown"); }
   photo.src = c.src || srcOf(c);
   c.ref = null;               // the <img> on screen holds it now
   photo.alt = c.title || c.id;
@@ -589,8 +655,11 @@ function showLoading(n) {
 
 function next() {
   if (queue.length) {
-    // prefer real Reddit posts over fallback (random-ID) images once the archive is back
-    const i = Math.max(0, queue.findIndex(c => !c.fallback));
+    // prefer real Reddit posts over fallback (random-ID) images once the archive is back,
+    // and a different year from the one on screen
+    const lastY = current ? current.year : null;
+    let i = queue.findIndex(c => !c.fallback && c.year !== lastY);
+    if (i < 0) i = Math.max(0, queue.findIndex(c => !c.fallback));
     waiting = false;
     show(queue.splice(i, 1)[0]);
     return;
@@ -705,6 +774,22 @@ photo.addEventListener("click", () => {
   v.classList.add("open");
 });
 $("viewer").addEventListener("click", () => $("viewer").classList.remove("open"));
+
+// ===== ?debug: per-year counters, to see what the archive actually returns =====
+if (/[?&#]debug/.test(location.href)) {
+  const box = document.createElement("pre");
+  box.style.cssText = "position:fixed;left:4px;bottom:4px;z-index:99;margin:0;padding:6px;font:10px/1.3 monospace;background:rgba(0,0,0,.75);color:#cfc;pointer-events:none";
+  document.body.append(box);
+  setInterval(() => {
+    const rows = ["year  req slow err posts hit shown pool  span(i.redd/imgur)"];
+    for (const y of YEARS) {
+      const s = stats[y] || {}, p = pool.filter(c => c.year === y).length;
+      const sp = SOURCES.slice(0, 2).map(src => { const t = tune[src + "|" + y]; return t ? t.span + "d/" + t.n : "-"; }).join(" ");
+      rows.push([y, s.req || 0, s.slow || 0, s.err || 0, s.posts || 0, s.hit || 0, s.shown || 0, p].map((v, i) => String(v).padStart(i ? 4 : 4)).join(" ") + "  " + sp);
+    }
+    box.textContent = rows.join("\n");
+  }, 1000);
+}
 
 // ===== start =====
 restoreCandidates();
