@@ -361,6 +361,11 @@ async function nextCandidate(myGen) {
 // imgur: "h" = 1024px version; removed images come back as removed.png (161x81).
 // i.redd.it: removed images come back as a 130x60 "If you are looking for an image, it was
 //   probably deleted." placeholder (or fail to load). Tiny images are treated as placeholders too.
+// The placeholder is 130x60, but match any 13:6 image up to 4x that size in case it is
+// served scaled (e.g. 260x120). Real photos of exactly this shape and size are rare.
+function isRedditPlaceholder(w, h) {
+  return w <= 520 && Math.abs(w / h - 130 / 60) < 0.02;
+}
 function load(c) {
   return new Promise((resolve) => {
     const img = new Image();
@@ -377,7 +382,7 @@ function load(c) {
       imgErrStreak = 0;
       const w = img.naturalWidth, h = img.naturalHeight;
       if (c.kind === "imgur" && w === 161 && h === 81) return finish(null);
-      if (c.kind === "reddit" && w === 130 && h === 60) return finish(null);
+      if (c.kind === "reddit" && isRedditPlaceholder(w, h)) return finish(null);
       if (w < MIN_SIDE || h < MIN_SIDE) return finish(null);
       // decode() can stall on some browsers; don't let it block
       Promise.race([img.decode().catch(() => {}), sleep(DECODE_MAX)]).then(() => finish(img));
