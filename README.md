@@ -4,7 +4,7 @@
 
 - 画像の候補は Reddit 投稿アーカイブ [Arctic Shift](https://arctic-shift.photon-reddit.com/) から取得。ランダムな時刻の前後3時間に投稿された `i.redd.it`（2016年頃〜）と `i.imgur.com`（それ以前の主流）の画像投稿を、同じ時刻について両方問い合わせて混ぜる
 - ページを開くと裏で探索を始め、3枚見つかった時点で表示。以後も最大15枚を先読みしてキューに溜め、ボタンで即座に次を表示
-- 削除済みの画像は除外（imgur は `removed.png` 161×81、i.redd.it は読み込みエラーや極端に小さい画像）
+- 削除済みの画像は除外（imgur は `removed.png` 161×81、i.redd.it は「If you are looking for an image, it was probably deleted.」の 130×60 画像・読み込みエラー・極端に小さい画像）
 - アーカイブが使えない間は 2→4→8…最大60秒の間隔で再接続を続け、その間は imgur の7文字ランダムIDで探索を続ける（この画像は Reddit 投稿とは限らない）
 - 一定時間探索が進まなければ、見張り役が探索を立て直す
 - 未表示の候補ID（画像そのものではない）を localStorage に保存し、再読み込み時はそこから再開
