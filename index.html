@@ -12,7 +12,7 @@
   body {
     font: 13px/1.4 "Helvetica Neue", Arial, "Hiragino Kaku Gothic ProN", Meiryo, sans-serif; color: #333;
     /* fixed layout: top bar / card — the card's footer (buttons) never moves */
-    display: grid; grid-template-rows: auto minmax(0, 1fr);
+    display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);
     height: 100dvh; overflow: hidden;
     background-color: #1a1240;
     background:
@@ -33,30 +33,24 @@
   .bar h1 { margin: 0; font: bold 17px "Helvetica Neue", Arial, sans-serif; color: #eee; text-shadow: 0 -1px 0 #000; }
   .bar h1 span { color: #b48ae6; }
   .bar { position: relative; }
-  /* dropdowns: small and quiet, at both ends of the bar. The real <select> is transparent on
-     top (16px, so iOS doesn't zoom in when it is tapped); the small label underneath shows the choice. */
-  .dd {
-    position: absolute; bottom: 10px; height: 22px; padding: 0 17px 0 7px;
-    display: flex; align-items: center; font-size: 11px; color: #999; white-space: nowrap;
-    background: #262626 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0h8L4 5z' fill='%23888'/%3E%3C/svg%3E") no-repeat right 6px center;
-    border: 1px solid #111; border-radius: 3px; box-shadow: inset 0 1px 2px rgba(0,0,0,.5), 0 1px 0 rgba(255,255,255,.08);
-    -webkit-tap-highlight-color: transparent;
+  /* menu button (three lines), right end of the bar */
+  #menuBtn {
+    position: absolute; right: 6px; bottom: 4px; width: 40px; height: 34px; padding: 0; border: 0; background: none;
+    display: grid; place-items: center; color: #bbb; cursor: pointer; -webkit-tap-highlight-color: transparent; border-radius: 4px;
   }
-  #filterBox { left: 8px; }
-  #nsfwBox { right: 8px; }
-  .dd:hover, .dd:focus-within { color: #ccc; }
-  .dd.on { color: #c9a8f0; }
-  @media (max-width: 360px) {   /* narrow phones: keep the title clear of both dropdowns */
-    .bar h1 { font-size: 14px; }
-    .dd { padding: 0 14px 0 5px; background-position: right 4px center; }
-    #filterBox { left: 6px; } #nsfwBox { right: 6px; }
+  #menuBtn svg { width: 22px; height: 22px; filter: drop-shadow(0 -1px 0 #000); }
+  #menuBtn:hover, #menuBtn:focus-visible { color: #eee; background: rgba(255,255,255,.06); }
+  #menuBtn:active { background: rgba(0,0,0,.3); }
+  /* a dot when something other than the defaults is chosen */
+  #menuBtn.on::after {
+    content: ""; position: absolute; top: 5px; right: 6px; width: 7px; height: 7px; border-radius: 50%;
+    background: #b48ae6; box-shadow: 0 0 0 1px #1e1e1e, 0 0 4px #b48ae6;
   }
-  .dd select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; cursor: pointer; border: 0; margin: 0; }
 
   /* ---- card ---- */
   .wrap { min-height: 0; padding: 16px 16px calc(18px + env(safe-area-inset-bottom)); display: flex; justify-content: center; }
   .card {
-    flex: 1; max-width: 560px; min-height: 0; display: flex; flex-direction: column;
+    flex: 1; max-width: 560px; min-width: 0; min-height: 0; display: flex; flex-direction: column;
     background: #fff; border: 1px solid #bbb; border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.35); overflow: hidden;
   }
   #stage {
@@ -64,7 +58,8 @@
     background: #f4f4f4; box-shadow: inset 0 1px 3px rgba(0,0,0,.12); overflow: hidden;
     display: flex; align-items: center; justify-content: center;
   }
-  #photo, #video { width: 100%; height: 100%; object-fit: contain; display: block; cursor: zoom-in; }
+  /* min-width: 0 — a video with controls (Twitter's big mp4s) must not widen the card past the screen */
+  #photo, #video { width: 100%; height: 100%; min-width: 0; max-width: 100%; object-fit: contain; display: block; cursor: zoom-in; }
   #photo[hidden], #video[hidden] { display: none; }
   #link {
     height: 22px; padding: 0 12px; font-size: 12px; color: #999; text-align: center;
@@ -118,13 +113,13 @@
   /* ---- history drawer ---- */
   #backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.5); opacity: 0; pointer-events: none; transition: opacity .3s; z-index: 20; }
   #backdrop.open { opacity: 1; pointer-events: auto; }
-  #drawer {
+  .drawer {
     position: fixed; top: 0; right: 0; bottom: 0; width: min(360px, 86vw); z-index: 21;
     background: #fff; border-left: 1px solid #999; box-shadow: -4px 0 20px rgba(0,0,0,.5);
     display: flex; flex-direction: column;
     transform: translateX(105%); transition: transform .38s cubic-bezier(.2, .9, .25, 1.12);
   }
-  #drawer.open { transform: translateX(0); }
+  .drawer.open { transform: translateX(0); }
   .drawer-head {
     display: flex; align-items: center; justify-content: space-between;
     padding: calc(8px + env(safe-area-inset-top)) 10px 8px 14px;
@@ -132,8 +127,8 @@
     box-shadow: inset 0 1px 0 rgba(255,255,255,.12);
   }
   .drawer-head h2 { margin: 0; font-size: 16px; color: #eee; text-shadow: 0 -1px 0 #000; }
-  #closeDrawer { width: 44px; height: 44px; }
-  #closeDrawer svg { width: 20px; height: 20px; }
+  .drawer-head .btn { width: 44px; height: 44px; }
+  .drawer-head .btn svg { width: 20px; height: 20px; }
   #histGrid {
     flex: 1; overflow-y: auto; padding: 12px 12px calc(16px + env(safe-area-inset-bottom));
     background: #f4f4f4; box-shadow: inset 0 1px 3px rgba(0,0,0,.1);
@@ -147,6 +142,31 @@
   }
   #histGrid img { position: absolute; inset: 3px; width: calc(100% - 6px); height: calc(100% - 6px); object-fit: cover; display: block; }
   #histGrid button.current { border-color: #6b3fb8; box-shadow: 0 0 0 2px #7c4fc9; }
+  /* ---- settings menu: groups of glossy toggle buttons (one choice per group) ---- */
+  #menuBody {
+    flex: 1; overflow-y: auto; padding: 4px 14px calc(18px + env(safe-area-inset-bottom));
+    background: #f4f4f4; box-shadow: inset 0 1px 3px rgba(0,0,0,.1);
+  }
+  .group { margin: 0; padding: 0; border: 0; min-width: 0; }
+  .group legend { padding: 14px 0 6px; font-weight: bold; font-size: 12px; color: #666; text-shadow: 0 1px 0 #fff; }
+  .chips { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .chips.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .chip { position: relative; display: block; -webkit-tap-highlight-color: transparent; }
+  .chip input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .chip span {
+    display: flex; align-items: center; justify-content: center; height: 38px; padding: 0 4px; border-radius: 5px;
+    font-size: 13px; font-weight: bold; color: #555; text-shadow: 0 1px 0 #fff; white-space: nowrap; overflow: hidden;
+    border: 1px solid #b4b4b4; background: linear-gradient(#fff, #e6e6e6); box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(0,0,0,.15);
+  }
+  .chip input:active + span { background: linear-gradient(#dcdcdc, #f2f2f2); }
+  .chip input:checked + span {
+    color: #fff; text-shadow: 0 -1px 0 rgba(0,0,0,.35); border-color: #4a2785;
+    background: linear-gradient(#a57ee0, #7c4fc9 50%, #6b3fb8 51%, #5c32a6);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.45), 0 1px 2px rgba(0,0,0,.3);
+  }
+  .chip input:focus-visible + span { outline: 2px solid #7c4fc9; outline-offset: 1px; }
+  .menu-note { margin: 16px 0 0; font-size: 11px; color: #999; line-height: 1.6; text-shadow: 0 1px 0 #fff; }
+  #resetBtn { margin-top: 18px; width: 100%; height: 38px; font-size: 13px; font-weight: bold; color: #666; }
   .hist-empty { grid-column: 1 / -1; color: #999; font-size: 13px; text-align: center; padding: 40px 0; text-shadow: 0 1px 0 #fff; }
 
   #viewer { position: fixed; inset: 0; background: rgba(0,0,0,.92); display: none; align-items: center; justify-content: center; z-index: 10; cursor: zoom-out; }
@@ -157,22 +177,10 @@
 </head>
 <body>
 <div class="bar">
-  <label id="filterBox" class="dd"><span id="filterLabel">All</span><select id="filter" aria-label="Filter">
-    <option value="all">All</option>
-    <option value="gif">Only GIF</option>
-    <option value="video">Only Video</option>
-    <option value="meme">Only Meme</option>
-    <option value="anime">Only Anime</option>
-    <option value="twitter">Twitter</option>
-    <option value="twimage">Twitter Image</option>
-    <option value="twvideo">Twitter Video</option>
-  </select></label>
   <h1>Random <span>Reddit</span></h1>
-  <label id="nsfwBox" class="dd"><span id="nsfwLabel">Show NSFW</span><select id="nsfwSel" aria-label="NSFW">
-    <option value="show">Show NSFW</option>
-    <option value="hide">Hide NSFW</option>
-    <option value="only">NSFW only</option>
-  </select></label>
+  <button id="menuBtn" aria-label="メニュー" aria-controls="menu" aria-expanded="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M4 6.5h16M4 12h16M4 17.5h16"/></svg>
+  </button>
 </div>
 
 <div class="wrap"><div class="card">
@@ -197,9 +205,36 @@
 </div></div>
 
 <div id="backdrop"></div>
-<aside id="drawer" aria-label="履歴" aria-hidden="true">
+<aside id="drawer" class="drawer" aria-label="履歴" aria-hidden="true">
   <div class="drawer-head"><h2>履歴</h2><button id="closeDrawer" class="btn grey" aria-label="閉じる"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div id="histGrid"></div>
+</aside>
+<aside id="menu" class="drawer" aria-label="メニュー" aria-hidden="true">
+  <div class="drawer-head"><h2>メニュー</h2><button id="closeMenu" class="btn grey" aria-label="閉じる"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <form id="menuBody" onsubmit="return false">
+    <fieldset class="group"><legend>Only</legend><div class="chips">
+      <label class="chip"><input type="radio" name="content" value="all"><span>All</span></label>
+      <label class="chip"><input type="radio" name="content" value="meme"><span>Meme</span></label>
+      <label class="chip"><input type="radio" name="content" value="anime"><span>Anime</span></label>
+      <label class="chip"><input type="radio" name="content" value="dog"><span>Dog</span></label>
+      <label class="chip"><input type="radio" name="content" value="cat"><span>Cat</span></label>
+      <label class="chip"><input type="radio" name="content" value="animal"><span>Animal</span></label>
+      <label class="chip"><input type="radio" name="content" value="twitter"><span>Twitter</span></label>
+    </div></fieldset>
+    <fieldset class="group"><legend>Image / Video</legend><div class="chips two">
+      <label class="chip"><input type="radio" name="media" value="mix"><span>Image + GIF</span></label>
+      <label class="chip"><input type="radio" name="media" value="image"><span>Image</span></label>
+      <label class="chip"><input type="radio" name="media" value="gif"><span>GIF</span></label>
+      <label class="chip"><input type="radio" name="media" value="video"><span>Video</span></label>
+    </div></fieldset>
+    <fieldset class="group"><legend>NSFW</legend><div class="chips">
+      <label class="chip"><input type="radio" name="nsfw" value="show"><span>Show</span></label>
+      <label class="chip"><input type="radio" name="nsfw" value="hide"><span>Hide</span></label>
+      <label class="chip"><input type="radio" name="nsfw" value="only"><span>Only</span></label>
+    </div></fieldset>
+    <button id="resetBtn" type="button" class="btn grey">元に戻す</button>
+    <p class="menu-note">GIF は音なしのループ、Video は音ありの動画です。<br>メニューを閉じると、選んだ内容で読み込み直します。</p>
+  </form>
 </aside>
 
 <div id="viewer"><img alt="" referrerpolicy="no-referrer"><video muted loop playsinline hidden></video></div>
@@ -212,15 +247,20 @@ const SOURCES = ["https://i.redd.it/", "https://i.imgur.com/", "http://i.imgur.c
 const REDDIT_FROM = Date.UTC(2016, 4, 1) / 1000;  // i.redd.it did not exist before this
 const QUEUE_READY = 3;      // hits needed before the first image is shown
 const QUEUE_MAX = 15;       // keep this many images preloaded in the background
-// videos (Only Video) are heavy: preload only a few, a couple at a time, and start with one
-const VIDEO_QUEUE_MAX = 4, VIDEO_LOADING_MAX = 2;
-const videoFilter = () => filter === "video" || filter === "twvideo";
-const queueMax = () => videoFilter() ? VIDEO_QUEUE_MAX : filter === "twitter" ? 8 : QUEUE_MAX;  // (Twitter mixes in videos)
+// videos with sound (Video) are heavy: preload only a few, a couple at a time, and start with one
+const VIDEO_QUEUE_MAX = 4;
+const videoFilter = () => media === "video";
+const videoLoadingMax = () => content === "twitter" ? 3 : 2;   // Twitter's mp4s fail / load fast
+const queueMax = () => videoFilter() ? VIDEO_QUEUE_MAX : QUEUE_MAX;
 const readyCount = () => videoFilter() ? 1 : QUEUE_READY;
-// Twitter: images / videos that were posted to Reddit as direct links
+// Twitter: images / GIFs / videos that were posted to Reddit as direct links
 const TW_IMG = "https://pbs.twimg.com/media/";
+const TW_GIF = "https://video.twimg.com/tweet_video/";     // Twitter "GIFs" (silent looping mp4)
 const TW_VIDS = ["https://video.twimg.com/ext_tw_video/", "https://video.twimg.com/amplify_video/"];
 const TW_VIDEO_FROM = Date.UTC(2015, 0, 1) / 1000;
+const TW_GIF_FROM = Date.UTC(2014, 5, 1) / 1000;
+const TW_SPAN0 = 30;        // first period (days) asked for Twitter sources: the id is not random, so
+                            // there is no thinning; long periods made the archive time out (slow start)
 const VIDEO_FROM = Date.UTC(2017, 5, 1) / 1000;   // Reddit-hosted video (v.redd.it) starts mid-2017
 const HLS_SRC = "https://cdn.jsdelivr.net/npm/hls.js@1.5.20/dist/hls.min.js";
 const POOL_LOW = 60;        // fetch more when fewer candidates than this remain
@@ -236,20 +276,28 @@ const ANIM_TIMEOUT = 20000; // GIFs / videos are bigger
 const DECODE_MAX = 3000;
 const STALL_MS = 30000;     // watchdog: rebuild the search if nothing happens for this long
 const MIN_SIDE = 50;        // smaller than this = placeholder / broken
-const STORE_BASE = "randomReddit.candidates.v3";   // + ".<filter>.<nsfw>" except for All + Show
-const storeKey = () => filter === "all" && nsfwMode === "show" ? STORE_BASE : `${STORE_BASE}.${filter}.${nsfwMode}`;
+const STORE_BASE = "randomReddit.candidates.v3";   // + ".<content>.<media>.<nsfw>" except for the defaults
+const isDefault = () => content === "all" && media === "mix" && nsfwMode === "show";
+const storeKey = () => isDefault() ? STORE_BASE : `${STORE_BASE}.${content}.${media}.${nsfwMode}`;
 try { ["randomReddit.candidates.v1", "randomReddit.candidates.v2", "randomReddit.thin.v2"].forEach(k => localStorage.removeItem(k)); } catch {} // older lists were biased to a few years
 const OLD_NSFW_KEY = "randomReddit.hideNsfw";   // old checkbox (migrated)
-const FILTER_KEY = "randomReddit.filter";
+const FILTER_KEY = "randomReddit.filter";       // old single list (migrated)
+const CONTENT_KEY = "randomReddit.content", MEDIA_KEY = "randomReddit.media";
 const NSFW_MODE_KEY = "randomReddit.nsfw";
 const VOLUME_KEY = "randomReddit.volume";
 // subreddit-based filters (the archive is asked for these subreddits only)
 const MEME_SUBS = ["memes", "dankmemes", "me_irl", "AdviceAnimals", "wholesomememes"];
 const ANIME_SUBS = ["awwnime", "Animemes", "animenocontext", "Animewallpaper", "AnimeART"];
+const DOG_SUBS = ["dogpictures", "rarepuppers", "puppies", "corgi", "goldenretrievers", "dogswithjobs", "shiba", "lookatmydog"];
+const CAT_SUBS = ["cats", "catpictures", "IllegallySmolCats", "blackcats", "catloaf", "Catswithjobs", "kittens", "MEOW_IRL"];
+// Animal = dogs + cats + every other animal
+const ANIMAL_SUBS = [...DOG_SUBS, ...CAT_SUBS, "aww", "Eyebleach", "AnimalsBeingDerps", "AnimalsBeingBros", "AnimalsBeingJerks",
+  "birbs", "Rabbits", "foxes", "Otters", "sloths", "redpandas", "hamsters", "Superbowl", "zoomies", "awwducational"];
+const SUBS = { meme: MEME_SUBS, anime: ANIME_SUBS, dog: DOG_SUBS, cat: CAT_SUBS, animal: ANIMAL_SUBS };
 // for "Only GIF", most requests go to GIF subreddits (GIFs are rare elsewhere)
 const GIF_SUBS = ["gifs", "HighQualityGifs", "reactiongifs", "perfectloops", "BetterEveryLoop", "woahdude"];
 const lowerSet = (a) => new Set(a.map(x => x.toLowerCase()));
-const MEME_SET = lowerSet(MEME_SUBS), ANIME_SET = lowerSet(ANIME_SUBS);
+const SUB_SETS = Object.fromEntries(Object.entries(SUBS).map(([k, a]) => [k, lowerSet(a)]));
 const CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
 const $ = (id) => document.getElementById(id);
@@ -272,7 +320,8 @@ let gen = 0, lastProgress = Date.now();
 const loadingBy = {};
 const loadingNow = () => loadingBy[filterGen] || 0;
 let filterGen = 0;          // bumped on every filter change: anything loaded before it is discarded
-let filter = "all";         // all | gif | video | meme | anime
+let content = "all";        // all | meme | anime | dog | cat | animal | twitter
+let media = "mix";          // mix (image + GIF) | image | gif | video (with sound)
 let nsfwMode = "show";      // show | hide | only
 const seen = new Set();
 
@@ -284,21 +333,24 @@ const seen = new Set();
 const keyOf = (c) => c.kind + ":" + c.id;
 //   twimg:   id = Twitter image id         → https://pbs.twimg.com/media/{id}?format={fmt}&name=medium
 //   twvid:   id = path on video.twimg.com  → the mp4 (with sound), played with controls
+//   twgif:   id = Twitter GIF id           → https://video.twimg.com/tweet_video/{id}.mp4 (silent loop)
 const isVReddit = (c) => c.kind === "vreddit";
 const isSoundVideo = (c) => isVReddit(c) || c.kind === "twvid";
-const isVideo = (c) => (c.kind === "imgur" && c.anim) || isSoundVideo(c);
+const isVideo = (c) => (c.kind === "imgur" && c.anim) || c.kind === "twgif" || isSoundVideo(c);
+const twGif = (c) => `https://video.twimg.com/tweet_video/${c.id}.mp4`;
 const twImg = (c, name) => `https://pbs.twimg.com/media/${c.id}?format=${c.fmt || "jpg"}&name=${name}`;
 const srcOf = (c) => c.kind === "reddit" ? `https://i.redd.it/${c.id}`
-  : c.kind === "twimg" ? twImg(c, "medium") : c.kind === "twvid" ? `https://video.twimg.com/${c.id}`
+  : c.kind === "twimg" ? twImg(c, "medium") : c.kind === "twvid" ? `https://video.twimg.com/${c.id}` : c.kind === "twgif" ? twGif(c)
   : isVReddit(c) ? (c.hls || `https://v.redd.it/${c.id}/HLSPlaylist.m3u8`)
   : isVideo(c) ? `https://i.imgur.com/${c.id}.mp4` : `https://i.imgur.com/${c.id}h.jpg`;
 const fullOf = (c) => c.kind === "reddit" ? `https://i.redd.it/${c.id}`
-  : c.kind === "twimg" ? twImg(c, "orig") : c.kind === "twvid" ? `https://video.twimg.com/${c.id}`
+  : c.kind === "twimg" ? twImg(c, "orig") : c.kind === "twvid" ? `https://video.twimg.com/${c.id}` : c.kind === "twgif" ? twGif(c)
   : isVReddit(c) ? `https://v.redd.it/${c.id}`
   : isVideo(c) ? `https://i.imgur.com/${c.id}.mp4` : `https://i.imgur.com/${c.id}.jpg`;
 const PLAY_THUMB = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="#333"/><path d="M15 12l14 8-14 8z" fill="#bbb"/></svg>');
 const thumbOf = (c) => c.kind === "reddit" ? `https://i.redd.it/${c.id}`
   : c.kind === "twimg" ? twImg(c, "thumb") : c.kind === "twvid" ? PLAY_THUMB
+  : c.kind === "twgif" ? `https://pbs.twimg.com/tweet_video_thumb/${c.id}.jpg`
   : isVReddit(c) ? (c.thumb || PLAY_THUMB) : `https://i.imgur.com/${c.id}b.jpg`;
 
 // ===== persistence: keep unshown candidate IDs (not images) across reloads =====
@@ -320,7 +372,7 @@ function restoreCandidates() {
   try {
     const list = JSON.parse(localStorage.getItem(storeKey()) || "[]");
     for (const c of list) {
-      if (!c || !c.id || !["imgur", "reddit", "vreddit", "twimg", "twvid"].includes(c.kind)) continue;
+      if (!c || !c.id || !["imgur", "reddit", "vreddit", "twimg", "twvid", "twgif"].includes(c.kind)) continue;
       if (seen.has(keyOf(c)) || seen.has("v:" + keyOf(c)) || !allowed(c)) continue;
       seen.add(keyOf(c));
       const date = c.date ? new Date(c.date) : null;
@@ -341,7 +393,8 @@ const VREDDIT_RE = /^https?:\/\/v\.redd\.it\/([A-Za-z0-9]+)\/?(?:[?#].*)?$/i;
 // pbs.twimg.com/media/ID.jpg, …/ID.jpg:large, …/ID?format=jpg&name=orig
 const TWIMG_RE = /^https?:\/\/pbs\.twimg\.com\/media\/([A-Za-z0-9_-]{8,24})(?:\.(jpe?g|png|webp))?(?::[a-z]+)?(?:\?([^#]*))?$/i;
 // video.twimg.com/ext_tw_video/123/pu/vid/1280x720/abc.mp4 (and amplify_video, avc1/ variants)
-const TWVID_RE = /^https?:\/\/video\.twimg\.com\/((?:ext_tw_video|amplify_video)\/\d+\/(?:pu\/)?vid\/(?:avc1\/)?(?:\d+x\d+\/)?[A-Za-z0-9_-]+\.mp4)(?:\?[^#]*)?$/i;
+const TWVID_RE = /^https?:\/\/video\.twimg\.com\/((?:ext_tw_video|amplify_video)\/\d+\/(?:p[ur]\/)?vid\/(?:avc1\/)?(?:\d+x\d+\/)?[A-Za-z0-9_-]+\.mp4)(?:\?[^#]*)?$/i;
+const TWGIF_RE = /^https?:\/\/video\.twimg\.com\/tweet_video\/([A-Za-z0-9_-]{8,24})\.mp4(?:\?[^#]*)?$/i;
 function parseUrl(url) {
   let m = IMGUR_RE.exec(url || "");
   if (m) {
@@ -360,6 +413,8 @@ function parseUrl(url) {
   }
   m = TWVID_RE.exec(url || "");
   if (m) return { kind: "twvid", id: m[1], anim: true };
+  m = TWGIF_RE.exec(url || "");
+  if (m) return { kind: "twgif", id: m[1], anim: true };
   return null;
 }
 
@@ -428,6 +483,8 @@ const YEARS = [];
 for (let y = FIRST_YEAR; y <= new Date(lastDay() * 1000).getUTCFullYear(); y++) YEARS.push(y);
 let tune = {};              // "source|year" -> { n: extra prefix chars, span: days }
 try { tune = JSON.parse(localStorage.getItem(THIN_KEY) || "{}") || {}; } catch {}
+// Twitter periods learned before TW_SPAN0 existed started at a whole year (slow): start them over once
+if (!tune._tw2) { for (const k of Object.keys(tune)) if (k.includes("twimg.com")) delete tune[k]; tune._tw2 = 1; }
 const yearState = {};       // year -> { busy, fails, until }
 for (const y of YEARS) yearState[y] = { busy: 0, fails: 0, until: 0 };
 const stats = {};           // for ?debug
@@ -441,9 +498,8 @@ function randChars(n, alphabet) {
 function requestExtra() {
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
   const e = nsfwMode === "only" ? { over_18: true } : {};
-  if (filter === "meme") e.subreddit = pick(MEME_SUBS);
-  if (filter === "anime") e.subreddit = pick(ANIME_SUBS);
-  if (filter === "gif" && Math.random() < 0.75) e.subreddit = pick(GIF_SUBS);
+  if (SUBS[content]) e.subreddit = pick(SUBS[content]);
+  else if (content === "all" && media === "gif" && Math.random() < 0.75) e.subreddit = pick(GIF_SUBS);
   return e;
 }
 function tuneOf(source, year, extra = {}) {
@@ -454,7 +510,8 @@ function tuneOf(source, year, extra = {}) {
   const base = source.includes("i.redd.it") ? 4 : 3;
   if (!(t.n >= 0 && t.n <= 6)) t.n = Math.max(0, base - (extra.subreddit ? 3 : 0) - (extra.over_18 ? 1 : 0));
   // busy i.redd.it years start with a shorter period; both adapt from there
-  if (!(t.span >= SPAN_MIN && t.span <= SPAN_MAX)) t.span = source.includes("redd.it") && year >= 2018 ? 90 : SPAN_MAX;
+  if (!(t.span >= SPAN_MIN && t.span <= SPAN_MAX)) t.span = source.includes("twimg.com") ? TW_SPAN0
+    : source.includes("redd.it") && year >= 2018 ? 90 : SPAN_MAX;
   return t;
 }
 async function querySource(source, year) {
@@ -462,7 +519,7 @@ async function querySource(source, year) {
   const t = tuneOf(source, year, extra);
   const y0 = Math.max(START, Date.UTC(year, 0, 1) / 1000,
     source.includes("v.redd.it") ? VIDEO_FROM : source.includes("i.redd.it") ? REDDIT_FROM
-    : source.includes("video.twimg") ? TW_VIDEO_FROM : 0);
+    : source.includes("tweet_video") ? TW_GIF_FROM : source.includes("video.twimg") ? TW_VIDEO_FROM : 0);
   // Twitter ids are not random (they start with the time), so adding random characters
   // would just miss: ask for the plain prefix and only make the period shorter instead
   const noThin = source.includes("twimg.com");
@@ -497,7 +554,8 @@ async function querySource(source, year) {
 }
 
 const activeYears = () => {
-  const from = filter === "video" ? VIDEO_FROM : filter === "twvideo" ? TW_VIDEO_FROM : 0;
+  const tw = content === "twitter";
+  const from = media === "video" ? (tw ? TW_VIDEO_FROM : VIDEO_FROM) : tw && media === "gif" ? TW_GIF_FROM : 0;
   return YEARS.filter(y => Date.UTC(y + 1, 0, 1) / 1000 > from);
 };
 // the year with the fewest candidates waiting (ties broken at random)
@@ -519,10 +577,9 @@ function pickYear() {
 // One refill = one request: one source for one year. A slow source (busy years on i.redd.it)
 // then holds up only itself, never the others.
 function sourcesFor(year) {
-  if (filter === "video") return ["https://v.redd.it/"];
-  if (filter === "twimage") return [TW_IMG];
-  if (filter === "twvideo") return TW_VIDS;
-  if (filter === "twitter") return [TW_IMG, TW_IMG, ...TW_VIDS];   // images are more common
+  if (content === "twitter") return media === "image" ? [TW_IMG] : media === "gif" ? [TW_GIF]
+    : media === "video" ? TW_VIDS : [TW_IMG, TW_IMG, TW_GIF];     // images are more common
+  if (media === "video") return ["https://v.redd.it/"];
   // i.redd.it starts in 2016; plain-http imgur links had mostly disappeared by 2017
   return SOURCES.filter(s => s.includes("redd.it") ? Date.UTC(year + 1, 0, 1) / 1000 > REDDIT_FROM
                                                    : !s.startsWith("http:") || year < 2017);
@@ -567,7 +624,7 @@ async function refillPool() {
       };
       if (c.kind === "vreddit") {
         const rv = (post.media && post.media.reddit_video) || (post.secure_media && post.secure_media.reddit_video);
-        if (rv && (rv.is_gif || rv.has_audio === false)) continue;   // silent clips: not what Only Video is for
+        if (rv && (rv.is_gif || rv.has_audio === false)) continue;   // silent clips: not what Video is for
         if (rv && /^https:\/\/v\.redd\.it\//.test(rv.hls_url || "")) c.hls = rv.hls_url;
         if (rv && /^https:\/\/v\.redd\.it\//.test(rv.fallback_url || "")) c.fb = rv.fallback_url;
         if (/^https:\/\//.test(post.thumbnail || "")) c.thumb = post.thumbnail;
@@ -644,7 +701,7 @@ async function nextCandidate(myGen) {
     if (f) { await f; continue; }             // request finished (bounded by timeout)
     // archive is failing / rate limited: don't sit idle
     // (random IDs carry no subreddit / NSFW info, so only under "All")
-    if (apiFails >= 2 && filter === "all" && nsfwMode === "show") return randomCandidate();
+    if (apiFails >= 2 && content === "all") { const rc = randomCandidate(); if (allowed(rc)) return rc; }
     if (apiFails >= 2) lastProgress = Date.now();  // waiting on purpose, not stuck
     await sleep(Math.min(1000, Math.max(100, apiCooldownUntil - Date.now())));
   }
@@ -791,7 +848,7 @@ async function worker(myGen) {
       // when the archive is back, fallback images may be replaced by real Reddit ones
       const full = () => {
         const used = pool.length ? queue.filter(q => !q.fallback).length : queue.length;
-        return used + loadingNow() >= queueMax() || (videoFilter() && loadingNow() >= VIDEO_LOADING_MAX);
+        return used + loadingNow() >= queueMax() || (videoFilter() && loadingNow() >= videoLoadingMax());
       };
       if (full()) { lastProgress = Date.now(); await sleep(400); continue; }
       if (Date.now() < imgCooldownUntil) { lastProgress = Date.now(); await sleep(500); continue; }
@@ -930,6 +987,7 @@ function show(c, fromHistory = false) {
     : isVReddit(c) ? A(`https://v.redd.it/${c.id}`, `v.redd.it/${c.id}`) + (c.silent ? " (no sound)" : "")
     : c.kind === "twimg" ? A(fullOf(c), `pbs.twimg.com/media/${c.id}`)
     : c.kind === "twvid" ? A(fullOf(c), "video.twimg.com/" + c.id.split("/").slice(0, 2).join("/"))
+    : c.kind === "twgif" ? A(fullOf(c), `video.twimg.com/tweet_video/${c.id}`)
     : A(`https://imgur.com/${c.id}`, `imgur.com/${c.id}`)];
   if (c.date) parts.push(esc(c.date.toISOString().slice(0, 10)));
   if (c.post) parts.push(A(c.post, `r/${c.sub}`));
@@ -977,59 +1035,68 @@ function onQueueChanged() {
   }
 }
 
-// ===== filter (left) + NSFW (right) =====
-// Content: Only GIF = animated files, Only Video = v.redd.it videos with sound,
-// Meme / Anime = those subreddits.
+// ===== settings (menu): Only / Image or Video / NSFW =====
+// Only: subreddit groups (the archive is asked for those subreddits), or Twitter media.
+// Image / Video: mix = still images + GIFs, gif = silent animated loops, video = videos with sound.
 // NSFW: Hide = only posts the archive marked over_18 === false (unknown ones hidden too);
 // only = over_18 === true.
-const contentOk = (c) => {
-  switch (filter) {
-    case "gif": return !!c.anim && !isVReddit(c);
-    case "video": return isVReddit(c);
-    case "twitter": return c.kind === "twimg" || c.kind === "twvid";
-    case "twimage": return c.kind === "twimg";
-    case "twvideo": return c.kind === "twvid";
-    case "meme": return MEME_SET.has(String(c.sub || "").toLowerCase());
-    case "anime": return ANIME_SET.has(String(c.sub || "").toLowerCase());
-    default: return true;
-  }
-};
+const contentOk = (c) => content === "twitter" ? ["twimg", "twvid", "twgif"].includes(c.kind)
+  : SUB_SETS[content] ? SUB_SETS[content].has(String(c.sub || "").toLowerCase()) : true;
+const mediaOk = (c) => media === "video" ? isSoundVideo(c) : isSoundVideo(c) ? false
+  : media === "gif" ? !!c.anim : media === "image" ? !c.anim : true;
 const nsfwOk = (c) => nsfwMode === "hide" ? c.nsfw === false : nsfwMode === "only" ? c.nsfw === true : true;
-const allowed = (c) => contentOk(c) && nsfwOk(c);
-const FILTERS = ["all", "gif", "video", "meme", "anime", "twitter", "twimage", "twvideo"];
+const allowed = (c) => contentOk(c) && mediaOk(c) && nsfwOk(c);
+const CONTENTS = ["all", "meme", "anime", "dog", "cat", "animal", "twitter"];
+const MEDIAS = ["mix", "image", "gif", "video"];
 const NSFW_MODES = ["show", "hide", "only"];
 function initFilter() {
   try {
+    const c = localStorage.getItem(CONTENT_KEY), m = localStorage.getItem(MEDIA_KEY);
     const f = localStorage.getItem(FILTER_KEY), n = localStorage.getItem(NSFW_MODE_KEY);
-    if (FILTERS.includes(f)) filter = f;
+    if (CONTENTS.includes(c)) content = c;
+    if (MEDIAS.includes(m)) media = m;
+    // the old single list (All / Only GIF / Only Video / Meme / Anime / Twitter …)
+    const old = { gif: ["all", "gif"], video: ["all", "video"], meme: ["meme", "mix"], anime: ["anime", "mix"],
+      twitter: ["twitter", "mix"], twimage: ["twitter", "image"], twvideo: ["twitter", "video"] }[f];
+    if (old && c == null && m == null) [content, media] = old;
     if (NSFW_MODES.includes(n)) nsfwMode = n;
     // older settings: the filter list had Hide NSFW / Only NSFW, before that a checkbox
     else if (f === "sfw" || localStorage.getItem(OLD_NSFW_KEY) === "1") nsfwMode = "hide";
     else if (f === "nsfw") nsfwMode = "only";
     localStorage.removeItem(OLD_NSFW_KEY);
-    localStorage.setItem(FILTER_KEY, filter);
+    localStorage.removeItem(FILTER_KEY);
+    // waiting lists saved under the old single-list names are not used any more
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (/^randomReddit\.candidates\.v3\.[a-z]+\.(show|hide|only)$/.test(k || "")) localStorage.removeItem(k);
+    }
+    saveSettings();
+  } catch {}
+  paintMenu();
+}
+function saveSettings() {
+  try {
+    localStorage.setItem(CONTENT_KEY, content);
+    localStorage.setItem(MEDIA_KEY, media);
     localStorage.setItem(NSFW_MODE_KEY, nsfwMode);
   } catch {}
-  setupDropdown("filter", "filterBox", "filterLabel", FILTERS, () => filter, (v) => { filter = v; }, "all", FILTER_KEY);
-  setupDropdown("nsfwSel", "nsfwBox", "nsfwLabel", NSFW_MODES, () => nsfwMode, (v) => { nsfwMode = v; }, "show", NSFW_MODE_KEY);
 }
-function setupDropdown(selId, boxId, labelId, values, get, set, normal, key) {
-  const sel = $(selId), box = $(boxId), label = $(labelId);
-  const paint = () => {
-    sel.value = get();
-    label.textContent = sel.options[sel.selectedIndex].text;
-    box.classList.toggle("on", get() !== normal);
-  };
-  paint();
-  sel.addEventListener("change", () => {
-    if (!values.includes(sel.value) || sel.value === get()) return;
-    saveCandidates();           // keep the old setting's waiting list for later
-    set(sel.value);
-    paint();
-    try { localStorage.setItem(key, get()); } catch {}
-    sel.blur();                 // so Space / Enter / → go back to "next"
-    restartQueue();
-  });
+const menuForm = $("menuBody");
+function paintMenu(c = content, m = media, n = nsfwMode) {
+  const set = (name, v) => { const r = menuForm.querySelector(`input[name=${name}][value=${v}]`); if (r) r.checked = true; };
+  set("content", c); set("media", m); set("nsfw", n);
+  $("menuBtn").classList.toggle("on", !isDefault());
+}
+// the choice is applied when the menu is closed (so picking several things restarts only once)
+function applyMenu() {
+  const pick = (name, list, cur) => { const v = (menuForm.querySelector(`input[name=${name}]:checked`) || {}).value; return list.includes(v) ? v : cur; };
+  const c = pick("content", CONTENTS, content), m = pick("media", MEDIAS, media), n = pick("nsfw", NSFW_MODES, nsfwMode);
+  if (c === content && m === media && n === nsfwMode) return;
+  saveCandidates();             // keep the old setting's waiting list for later
+  content = c; media = m; nsfwMode = n;
+  saveSettings();
+  paintMenu();
+  restartQueue();
 }
 // A clean switch: throw away every preloaded image (and any still loading), show the
 // loading screen, and start over with candidates that match the new setting.
@@ -1085,18 +1152,37 @@ function openHistory() {
   histGrid.scrollTop = 0;
 }
 function closeHistory() {
+  if (!drawer.classList.contains("open")) return;
   drawer.classList.remove("open"); backdrop.classList.remove("open");
   drawer.setAttribute("aria-hidden", "true");
 }
+const menu = $("menu");
+function openMenu() {
+  closeHistory();
+  paintMenu();
+  menu.classList.add("open"); backdrop.classList.add("open");
+  menu.setAttribute("aria-hidden", "false");
+  $("menuBtn").setAttribute("aria-expanded", "true");
+}
+function closeMenu() {
+  if (!menu.classList.contains("open")) return;
+  menu.classList.remove("open"); backdrop.classList.remove("open");
+  menu.setAttribute("aria-hidden", "true");
+  $("menuBtn").setAttribute("aria-expanded", "false");
+  if (menu.contains(document.activeElement)) document.activeElement.blur();
+  applyMenu();
+}
 $("histBtn").addEventListener("click", openHistory);
 $("closeDrawer").addEventListener("click", closeHistory);
-backdrop.addEventListener("click", closeHistory);
+$("menuBtn").addEventListener("click", openMenu);
+$("closeMenu").addEventListener("click", closeMenu);
+$("resetBtn").addEventListener("click", () => paintMenu("all", "mix", "show"));
+backdrop.addEventListener("click", () => { closeHistory(); closeMenu(); });
 
 btn.addEventListener("click", next);
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { closeViewer(); closeHistory(); return; }
-  if (drawer.classList.contains("open")) return;
-  if (e.target instanceof HTMLSelectElement) return;   // the filter list handles its own keys
+  if (e.key === "Escape") { closeViewer(); closeHistory(); closeMenu(); return; }
+  if (drawer.classList.contains("open") || menu.classList.contains("open")) return;
   if ((e.target instanceof HTMLButtonElement || e.target instanceof HTMLInputElement) && (e.key === " " || e.key === "Enter")) {
     // native button activation handles it; just block auto-repeat while held
     if (e.repeat) e.preventDefault();
@@ -1135,10 +1221,11 @@ if (/[?&#]debug/.test(location.href)) {
   box.style.cssText = "position:fixed;left:4px;bottom:4px;z-index:99;margin:0;padding:6px;font:10px/1.3 monospace;background:rgba(0,0,0,.75);color:#cfc;pointer-events:none";
   document.body.append(box);
   setInterval(() => {
-    const rows = ["year  req slow err posts hit shown pool  span(i.redd/imgur)"];
+    const rows = [`${content} / ${media} / nsfw ${nsfwMode}   queue ${queue.length}  loading ${loadingNow()}`,
+      "year  req slow err posts hit shown pool  span/n (sources in use)"];
     for (const y of YEARS) {
       const s = stats[y] || {}, p = pool.filter(c => c.year === y).length;
-      const sp = SOURCES.slice(0, 2).map(src => { const t = tune[src + "|" + y]; return t ? t.span + "d/" + t.n : "-"; }).join(" ");
+      const sp = [...new Set(sourcesFor(y))].map(src => { const t = tune[src + "|" + y]; return t ? t.span + "d/" + t.n : "-"; }).join(" ");
       rows.push([y, s.req || 0, s.slow || 0, s.err || 0, s.posts || 0, s.hit || 0, s.shown || 0, p].map((v, i) => String(v).padStart(i ? 4 : 4)).join(" ") + "  " + sp);
     }
     box.textContent = rows.join("\n");

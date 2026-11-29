@@ -11,17 +11,24 @@
 - 一定時間探索が進まなければ、見張り役が探索を立て直す
 - 未表示の候補ID（画像そのものではない）を localStorage に保存し、再読み込み時はそこから再開
 - 操作：更新ボタン / Space / Enter / → で次へ、画像クリックで原寸表示、履歴ボタンでこれまでの画像を一覧
-- 上部バーのドロップダウン2つで表示を絞り込める（組み合わせ可・設定は localStorage に保存）。切り替えるたびに先読み済みのものをすべて捨て、ローディングを挟んで探し直す。絞り込み中は imgur のランダムID探索は使わない
-  - 左（内容）
+- 右上のメニュー（三本線）で表示を絞り込める。3つのグループから1つずつ選び、組み合わせ可（設定は localStorage に保存）。メニューを閉じた時点で適用し、先読み済みのものをすべて捨て、ローディングを挟んで探し直す。初期設定以外を選んでいる間はメニューボタンに紫の点が付く。絞り込み中は imgur のランダムID探索は使わない
+  - Only（内容）
     - All：すべて
-    - Only GIF：動く画像だけ（`.gif` / `.gifv` / `.mp4`）。問い合わせの大半は GIF 系サブレディット（r/gifs、r/HighQualityGifs、r/reactiongifs、r/perfectloops、r/BetterEveryLoop、r/woahdude）
-    - Only Video：Reddit の動画（v.redd.it、2017年〜）を音付きで再生。ブラウザ標準の操作バー付きで、音量・ミュートは次の動画にも引き継ぐ。動画は重いので先読みは4本まで（2本ずつ）、1本見つかった時点で表示。音なしと分かっている投稿（`has_audio: false` や GIF 扱いのもの）は除外
-    - Only Meme：r/memes、r/dankmemes、r/me_irl、r/AdviceAnimals、r/wholesomememes
-    - Only Anime：r/awwnime、r/Animemes、r/animenocontext、r/Animewallpaper、r/AnimeART
-    - Twitter / Twitter Image / Twitter Video：Reddit に直接リンクで投稿された Twitter の画像（`pbs.twimg.com/media/…`）と動画（`video.twimg.com/ext_tw_video/…`・`amplify_video/…` の mp4、2015年〜、音付き・操作バー付き）。Twitter のIDは時刻順でランダムではないため、ファイル名での絞り込みはせず、期間の長さだけを自動調整する。「Twitter」は画像と動画を混ぜる（先読み8件）
-  - 右（NSFW）
-    - Show NSFW：すべて
-    - Hide NSFW：アーカイブで NSFW でないと分かっている投稿だけ
-    - NSFW only：NSFW の投稿だけ（アーカイブに `over_18=true` で問い合わせ、受け付けられなければ取得後に絞る）
+    - Meme：r/memes、r/dankmemes、r/me_irl、r/AdviceAnimals、r/wholesomememes
+    - Anime：r/awwnime、r/Animemes、r/animenocontext、r/Animewallpaper、r/AnimeART
+    - Dog：r/dogpictures、r/rarepuppers、r/puppies、r/corgi、r/goldenretrievers、r/dogswithjobs、r/shiba、r/lookatmydog
+    - Cat：r/cats、r/catpictures、r/IllegallySmolCats、r/blackcats、r/catloaf、r/Catswithjobs、r/kittens、r/MEOW_IRL
+    - Animal：Dog と Cat のすべてに加えて r/aww、r/Eyebleach、r/AnimalsBeingDerps、r/AnimalsBeingBros、r/AnimalsBeingJerks、r/birbs、r/Rabbits、r/foxes、r/Otters、r/sloths、r/redpandas、r/hamsters、r/Superbowl、r/zoomies、r/awwducational
+    - Twitter：Reddit に直接リンクで投稿された Twitter のメディア。画像（`pbs.twimg.com/media/…`）、GIF（`video.twimg.com/tweet_video/…`、2014年6月〜）、動画（`video.twimg.com/ext_tw_video/…`・`amplify_video/…` の mp4、2015年〜）。Twitter のIDは時刻順でランダムではないため、ファイル名での絞り込みはせず、期間の長さだけを自動調整する（最初は30日から）
+  - Image / Video（種類）
+    - Image + GIF：静止画と GIF（初期設定。音付き動画は含めない）
+    - Image：静止画だけ
+    - GIF：音なしのループだけ（`.gif` / `.gifv` / `.mp4`、Twitter の GIF）。Only が All の時は、問い合わせの大半を GIF 系サブレディット（r/gifs、r/HighQualityGifs、r/reactiongifs、r/perfectloops、r/BetterEveryLoop、r/woahdude）に向ける
+    - Video：音付きの動画（Reddit は v.redd.it、2017年〜／Twitter は上記の mp4）。ブラウザ標準の操作バー付きで、音量・ミュートは次の動画にも引き継ぐ。動画は重いので先読みは4本まで（同時に読むのは2本、Twitter は3本）、1本見つかった時点で表示。音なしと分かっている v.redd.it の投稿（`has_audio: false` や GIF 扱いのもの）は除外
+  - NSFW
+    - Show：すべて
+    - Hide：アーカイブで NSFW でないと分かっている投稿だけ
+    - Only：NSFW の投稿だけ（アーカイブに `over_18=true` で問い合わせ、受け付けられなければ取得後に絞る）
+  - 以前のドロップダウンの設定（Only GIF、Twitter Video など）は、初回読み込み時に新しい組み合わせへ引き継ぐ
 - 動く画像は本体を読む：imgur の GIF は `.mp4`（`.gifv` の中身）を音なし・ループの動画として再生、i.redd.it の `.gif` はそのまま表示
-- v.redd.it の動画は HLS（映像＋音声）で再生。Safari などは標準で再生し、それ以外のブラウザでは Only Video を初めて選んだ時に [hls.js](https://github.com/video-dev/hls.js)（jsDelivr）を読み込む。どちらも使えない場合は音なしの映像ファイルで再生し、リンク欄に「(no sound)」と表示
+- v.redd.it の動画は HLS（映像＋音声）で再生。Safari などは標準で再生し、それ以外のブラウザでは Video を初めて選んだ時に [hls.js](https://github.com/video-dev/hls.js)（jsDelivr）を読み込む。どちらも使えない場合は音なしの映像ファイルで再生し、リンク欄に「(no sound)」と表示
