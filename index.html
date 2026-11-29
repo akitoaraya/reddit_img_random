@@ -31,6 +31,14 @@
   }
   .bar h1 { margin: 0; font: bold 17px "Helvetica Neue", Arial, sans-serif; color: #eee; text-shadow: 0 -1px 0 #000; }
   .bar h1 span { color: #b48ae6; }
+  .bar { position: relative; }
+  #nsfwToggle {
+    position: absolute; right: 10px; bottom: 0; height: 42px;
+    display: flex; align-items: center; gap: 4px; cursor: pointer; user-select: none;
+    font-size: 11px; color: #888; text-shadow: 0 -1px 0 #000; -webkit-tap-highlight-color: transparent;
+  }
+  #nsfwToggle input { margin: 0; width: 12px; height: 12px; accent-color: #7c4fc9; cursor: pointer; }
+  #nsfwToggle:hover { color: #bbb; }
 
   /* ---- card ---- */
   .wrap { min-height: 0; padding: 16px 16px calc(18px + env(safe-area-inset-bottom)); display: flex; justify-content: center; }
@@ -134,7 +142,7 @@
 </style>
 </head>
 <body>
-<div class="bar"><h1>Random <span>Reddit</span></h1></div>
+<div class="bar"><h1>Random <span>Reddit</span></h1><label id="nsfwToggle"><input type="checkbox" id="hideNsfw">Hide NSFW</label></div>
 
 <div class="wrap"><div class="card">
   <div id="stage">
@@ -180,6 +188,7 @@ const DECODE_MAX = 3000;
 const STALL_MS = 30000;     // watchdog: rebuild the search if nothing happens for this long
 const MIN_SIDE = 50;        // smaller than this = placeholder / broken
 const STORE_KEY = "randomReddit.candidates.v1";
+const NSFW_KEY = "randomReddit.hideNsfw";
 const CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
 const $ = (id) => document.getElementById(id);
@@ -209,7 +218,7 @@ const thumbOf = (c) => c.kind === "reddit" ? `https://i.redd.it/${c.id}` : `http
 // ===== persistence: keep unshown candidate IDs (not images) across reloads =====
 function saveCandidates() {
   try {
-    const strip = (c) => ({ kind: c.kind, id: c.id, date: c.date ? +c.date : null, sub: c.sub, post: c.post, title: c.title });
+    const strip = (c) => ({ kind: c.kind, id: c.id, date: c.date ? +c.date : null, sub: c.sub, post: c.post, title: c.title, nsfw: c.nsfw });
     const keep = [...queue, ...pool.slice(-500).reverse()].filter(c => !c.fallback).map(strip);
     localStorage.setItem(STORE_KEY, JSON.stringify(keep));
   } catch {}
@@ -308,6 +317,7 @@ async function refillPool() {
         sub: post.subreddit || "",
         post: post.id ? `https://redd.it/${post.id}` : null,
         title: post.title || "",
+        nsfw: !!post.over_18,
       });
     }
   }
@@ -351,7 +361,8 @@ async function nextCandidate(myGen) {
     const f = kickRefill();
     if (f) { await f; continue; }             // request finished (bounded by timeout)
     // archive is failing / rate limited: don't sit idle
-    if (apiFails >= 1) return randomCandidate();
+    if (apiFails >= 1 && !hideNsfw) return randomCandidate();
+    if (apiFails >= 1) lastProgress = Date.now();  // waiting on purpose, not stuck
     await sleep(Math.min(1000, Math.max(100, apiCooldownUntil - Date.now())));
   }
   return null;
@@ -403,7 +414,7 @@ async function worker(myGen) {
       if (used + loadingNow >= QUEUE_MAX) { lastProgress = Date.now(); await sleep(400); continue; }
       if (Date.now() < imgCooldownUntil) { lastProgress = Date.now(); await sleep(500); continue; }
       const c = await nextCandidate(myGen);
-      if (!c) continue;
+      if (!c || !allowed(c)) continue;
       const vk = "v:" + keyOf(c);
       if (seen.has(vk)) continue;
       seen.add(vk);
@@ -526,6 +537,26 @@ function onQueueChanged() {
   }
 }
 
+// ===== NSFW filter =====
+// only posts the archive marked over_18 === false pass; fallback / unknown ones are hidden too
+let hideNsfw = false;
+const allowed = (c) => !hideNsfw || c.nsfw === false;
+function initNsfw() {
+  const box = $("hideNsfw");
+  try { hideNsfw = localStorage.getItem(NSFW_KEY) === "1"; } catch {}
+  box.checked = hideNsfw;
+  box.addEventListener("change", () => {
+    hideNsfw = box.checked;
+    try { localStorage.setItem(NSFW_KEY, hideNsfw ? "1" : "0"); } catch {}
+    box.blur();                 // so Space / Enter go back to "next"
+    if (!hideNsfw) return;
+    for (let i = queue.length - 1; i >= 0; i--) if (!allowed(queue[i])) queue.splice(i, 1);
+    pool = pool.filter(allowed);
+    if (current && !allowed(current) && started) next();
+    if (drawer.classList.contains("open")) renderHistory();
+  });
+}
+
 // ===== history drawer =====
 const drawer = $("drawer"), backdrop = $("backdrop"), histGrid = $("histGrid");
 function renderHistory() {
@@ -536,6 +567,7 @@ function renderHistory() {
   }
   for (let i = histList.length - 1; i >= 0; i--) {
     const c = histList[i];
+    if (!allowed(c) && c !== current) continue;
     const b = document.createElement("button");
     b.setAttribute("aria-label", c.title || c.id);
     if (c === current) b.className = "current";
@@ -567,7 +599,7 @@ btn.addEventListener("click", next);
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") { $("viewer").classList.remove("open"); closeHistory(); return; }
   if (drawer.classList.contains("open")) return;
-  if (e.target instanceof HTMLButtonElement && (e.key === " " || e.key === "Enter")) {
+  if ((e.target instanceof HTMLButtonElement || e.target instanceof HTMLInputElement) && (e.key === " " || e.key === "Enter")) {
     // native button activation handles it; just block auto-repeat while held
     if (e.repeat) e.preventDefault();
     return;
@@ -586,6 +618,7 @@ $("viewer").addEventListener("click", () => $("viewer").classList.remove("open")
 
 // ===== start =====
 restoreCandidates();
+initNsfw();
 showLoading(QUEUE_READY);
 startWorkers();
 </script>
