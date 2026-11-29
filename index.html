@@ -180,14 +180,17 @@ const WINDOW = 3 * 3600;    // ± around the random moment
 const SOURCES = ["https://i.redd.it/", "https://i.imgur.com/", "http://i.imgur.com/"];
 const QUEUE_READY = 3;      // hits needed before the first image is shown
 const QUEUE_MAX = 15;       // keep this many images preloaded in the background
-const POOL_LOW = 150;       // fetch another random moment when fewer candidates than this remain
+const POOL_LOW = 40;        // fetch another random moment when fewer candidates than this remain
+const PER_WINDOW = 12;      // use only this many posts from each moment, so many moments mix
+const MAX_REFILLS = 2;      // archive requests in parallel (only while the archive is healthy)
 const WORKERS = 6;
 const API_TIMEOUT = 12000;  // never wait forever for the archive
 const IMG_TIMEOUT = 10000;
 const DECODE_MAX = 3000;
 const STALL_MS = 30000;     // watchdog: rebuild the search if nothing happens for this long
 const MIN_SIDE = 50;        // smaller than this = placeholder / broken
-const STORE_KEY = "randomReddit.candidates.v1";
+const STORE_KEY = "randomReddit.candidates.v2";
+try { localStorage.removeItem("randomReddit.candidates.v1"); } catch {} // v1 lists were biased to 1-2 moments
 const NSFW_KEY = "randomReddit.hideNsfw";
 const CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
@@ -198,7 +201,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 // ===== state =====
 const queue = [];           // verified + downloaded, ready to show
 let pool = [];              // unverified candidates
-let fetching = null;        // in-flight archive refill
+const refills = new Set();  // in-flight archive refills
 const inflight = new Set(); // AbortControllers of archive requests
 let apiFails = 0, apiCooldownUntil = 0;
 let imgErrStreak = 0, imgCooldownUntil = 0;
@@ -304,14 +307,13 @@ async function refillPool() {
     return;
   }
   apiFails = 0;
-  const fresh = [];
+  let fresh = [];
   for (const r of results) {
     if (r.status !== "fulfilled") continue;
     for (const post of r.value) {
       if (!post) continue;
       const ref = parseUrl(post.url);
       if (!ref || seen.has(keyOf(ref))) continue;
-      seen.add(keyOf(ref));
       fresh.push({
         ...ref,
         date: post.created_utc ? new Date(post.created_utc * 1000) : null,
@@ -326,14 +328,21 @@ async function refillPool() {
     const j = Math.floor(Math.random() * (i + 1));
     [fresh[i], fresh[j]] = [fresh[j], fresh[i]];
   }
+  // one moment can return up to 300 posts; taking them all would make the next few dozen
+  // images come from the same few hours. Take a random handful and move on.
+  const dup = new Set();
+  fresh = fresh.filter(c => !dup.has(keyOf(c)) && dup.add(keyOf(c))).slice(0, PER_WINDOW);
+  for (const c of fresh) seen.add(keyOf(c));
   pool.unshift(...fresh);   // restored candidates (end of array) are used first
   if (!fresh.length) apiCooldownUntil = Math.max(apiCooldownUntil, Date.now() + 500);
 }
 
 function kickRefill() {
-  if (fetching || Date.now() < apiCooldownUntil) return fetching;
-  const f = refillPool().catch(() => {}).finally(() => { if (fetching === f) fetching = null; });
-  fetching = f;
+  const busy = [...refills].pop() || null;
+  const limit = apiFails ? 1 : MAX_REFILLS;   // after an error, one request at a time
+  if (refills.size >= limit || Date.now() < apiCooldownUntil) return busy;
+  const f = refillPool().catch(() => {}).finally(() => refills.delete(f));
+  refills.add(f);
   return f;
 }
 
@@ -451,7 +460,7 @@ function startWorkers() {
 function rebuild() {
   for (const ctrl of inflight) ctrl.abort();
   inflight.clear();
-  fetching = null;
+  refills.clear();
   imgErrStreak = 0; imgCooldownUntil = 0;
   apiCooldownUntil = Math.min(apiCooldownUntil, Date.now() + 60000);
   lastProgress = Date.now();
