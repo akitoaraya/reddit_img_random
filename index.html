@@ -1,0 +1,586 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1e1e1e">
+<title>Random Reddit</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    font: 13px/1.4 "Helvetica Neue", Arial, "Hiragino Kaku Gothic ProN", Meiryo, sans-serif; color: #333;
+    /* fixed layout: top bar / card — the card's footer (buttons) never moves */
+    display: grid; grid-template-rows: auto minmax(0, 1fr);
+    height: 100dvh; overflow: hidden;
+    background-color: #1a1240;
+    background:
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='400' height='400'%3E%3Ccircle cx='94' cy='41' r='0.8' fill='%23fff' opacity='0.66'/%3E%3Ccircle cx='36' cy='8' r='1' fill='%23fff' opacity='0.95'/%3E%3Ccircle cx='320' cy='306' r='0.6' fill='%23fff' opacity='0.69'/%3E%3Ccircle cx='144' cy='312' r='0.5' fill='%23fff' opacity='0.52'/%3E%3Ccircle cx='377' cy='10' r='1.3' fill='%23fff' opacity='0.87'/%3E%3Ccircle cx='320' cy='77' r='0.7' fill='%23fff' opacity='0.54'/%3E%3Ccircle cx='347' cy='384' r='0.7' fill='%23fff' opacity='0.41'/%3E%3Ccircle cx='242' cy='269' r='1' fill='%23fff' opacity='0.51'/%3E%3Ccircle cx='99' cy='112' r='1' fill='%23fff' opacity='0.90'/%3E%3Ccircle cx='3' cy='117' r='1.3' fill='%23fff' opacity='0.92'/%3E%3Ccircle cx='339' cy='203' r='0.8' fill='%23fff' opacity='0.63'/%3E%3Ccircle cx='115' cy='181' r='0.6' fill='%23fff' opacity='0.55'/%3E%3Ccircle cx='325' cy='17' r='0.5' fill='%23fff' opacity='0.65'/%3E%3Ccircle cx='399' cy='208' r='1.3' fill='%23fff' opacity='0.66'/%3E%3Ccircle cx='137' cy='399' r='0.6' fill='%23fff' opacity='0.39'/%3E%3Ccircle cx='365' cy='254' r='0.8' fill='%23fff' opacity='0.53'/%3E%3Ccircle cx='142' cy='299' r='0.7' fill='%23fff' opacity='0.76'/%3E%3Ccircle cx='79' cy='129' r='0.5' fill='%23fff' opacity='0.81'/%3E%3Ccircle cx='111' cy='233' r='0.6' fill='%23fff' opacity='0.43'/%3E%3Ccircle cx='374' cy='116' r='0.5' fill='%23fff' opacity='0.38'/%3E%3Ccircle cx='279' cy='358' r='0.7' fill='%23fff' opacity='0.83'/%3E%3Ccircle cx='384' cy='7' r='0.7' fill='%23fff' opacity='0.56'/%3E%3Ccircle cx='61' cy='261' r='1' fill='%23fff' opacity='0.79'/%3E%3Ccircle cx='31' cy='247' r='0.8' fill='%23fff' opacity='0.54'/%3E%3Ccircle cx='100' cy='240' r='0.6' fill='%23fff' opacity='0.57'/%3E%3Ccircle cx='4' cy='18' r='0.6' fill='%23fff' opacity='0.59'/%3E%3Ccircle cx='322' cy='399' r='1' fill='%23fff' opacity='0.41'/%3E%3Ccircle cx='393' cy='170' r='0.6' fill='%23fff' opacity='0.42'/%3E%3Ccircle cx='25' cy='295' r='1' fill='%23fff' opacity='0.79'/%3E%3Ccircle cx='60' cy='16' r='0.8' fill='%23fff' opacity='0.73'/%3E%3Ccircle cx='129' cy='14' r='1' fill='%23fff' opacity='0.54'/%3E%3Ccircle cx='399' cy='261' r='0.6' fill='%23fff' opacity='0.66'/%3E%3Ccircle cx='97' cy='164' r='0.5' fill='%23fff' opacity='0.49'/%3E%3Ccircle cx='177' cy='259' r='0.8' fill='%23fff' opacity='0.89'/%3E%3Ccircle cx='199' cy='13' r='0.7' fill='%23fff' opacity='0.51'/%3E%3Ccircle cx='210' cy='309' r='0.8' fill='%23fff' opacity='0.92'/%3E%3Ccircle cx='57' cy='21' r='0.7' fill='%23fff' opacity='0.72'/%3E%3Ccircle cx='396' cy='161' r='1.3' fill='%23fff' opacity='0.78'/%3E%3Ccircle cx='316' cy='298' r='0.8' fill='%23fff' opacity='0.60'/%3E%3Ccircle cx='172' cy='372' r='1' fill='%23fff' opacity='0.93'/%3E%3Ccircle cx='370' cy='135' r='1.3' fill='%23fff' opacity='0.66'/%3E%3Ccircle cx='360' cy='126' r='0.8' fill='%23fff' opacity='0.69'/%3E%3Ccircle cx='262' cy='274' r='0.7' fill='%23fff' opacity='0.57'/%3E%3Ccircle cx='157' cy='199' r='0.7' fill='%23fff' opacity='0.98'/%3E%3Ccircle cx='267' cy='18' r='1' fill='%23fff' opacity='0.43'/%3E%3Ccircle cx='387' cy='267' r='0.5' fill='%23fff' opacity='0.92'/%3E%3Ccircle cx='275' cy='186' r='0.8' fill='%23fff' opacity='0.84'/%3E%3Ccircle cx='371' cy='87' r='0.5' fill='%23fff' opacity='0.49'/%3E%3Ccircle cx='63' cy='244' r='0.7' fill='%23fff' opacity='0.43'/%3E%3Ccircle cx='324' cy='313' r='0.6' fill='%23fff' opacity='0.71'/%3E%3Ccircle cx='351' cy='81' r='1.3' fill='%23fff' opacity='0.75'/%3E%3Ccircle cx='327' cy='225' r='0.8' fill='%23fff' opacity='0.94'/%3E%3Ccircle cx='176' cy='32' r='1.3' fill='%23fff' opacity='0.74'/%3E%3Ccircle cx='196' cy='346' r='1' fill='%23fff' opacity='0.85'/%3E%3Ccircle cx='17' cy='32' r='1' fill='%23fff' opacity='0.94'/%3E%3Ccircle cx='119' cy='139' r='0.5' fill='%23fff' opacity='0.41'/%3E%3Ccircle cx='217' cy='152' r='0.7' fill='%23fff' opacity='0.60'/%3E%3Ccircle cx='303' cy='342' r='0.8' fill='%23fff' opacity='0.41'/%3E%3Ccircle cx='46' cy='248' r='0.7' fill='%23fff' opacity='0.68'/%3E%3Ccircle cx='174' cy='343' r='0.8' fill='%23fff' opacity='0.39'/%3E%3Ccircle cx='353' cy='78' r='0.7' fill='%23fff' opacity='0.95'/%3E%3Ccircle cx='191' cy='47' r='1' fill='%23fff' opacity='0.46'/%3E%3Ccircle cx='350' cy='71' r='0.6' fill='%23fff' opacity='0.56'/%3E%3Ccircle cx='344' cy='103' r='0.5' fill='%23fff' opacity='0.81'/%3E%3Ccircle cx='2' cy='125' r='1' fill='%23fff' opacity='0.42'/%3E%3Ccircle cx='314' cy='240' r='1' fill='%23fff' opacity='0.40'/%3E%3Ccircle cx='98' cy='339' r='0.7' fill='%23fff' opacity='0.50'/%3E%3Ccircle cx='72' cy='346' r='0.5' fill='%23fff' opacity='0.79'/%3E%3Ccircle cx='244' cy='125' r='0.8' fill='%23fff' opacity='0.86'/%3E%3Ccircle cx='227' cy='375' r='1' fill='%23fff' opacity='0.86'/%3E%3Ccircle cx='245' cy='177' r='0.6' fill='%23fff' opacity='0.51'/%3E%3Ccircle cx='239' cy='394' r='0.7' fill='%23fff' opacity='0.44'/%3E%3Ccircle cx='33' cy='58' r='1' fill='%23fff' opacity='0.47'/%3E%3Ccircle cx='361' cy='149' r='1' fill='%23fff' opacity='0.87'/%3E%3Ccircle cx='270' cy='353' r='0.5' fill='%23fff' opacity='0.61'/%3E%3Ccircle cx='374' cy='72' r='1.3' fill='%23fff' opacity='0.59'/%3E%3Ccircle cx='70' cy='353' r='1' fill='%23fff' opacity='0.36'/%3E%3Ccircle cx='380' cy='332' r='0.7' fill='%23fff' opacity='0.87'/%3E%3Ccircle cx='381' cy='63' r='1' fill='%23fff' opacity='0.99'/%3E%3Ccircle cx='264' cy='397' r='0.5' fill='%23fff' opacity='0.84'/%3E%3Ccircle cx='387' cy='47' r='1.3' fill='%23fff' opacity='0.66'/%3E%3Ccircle cx='355' cy='89' r='1.3' fill='%23fff' opacity='0.55'/%3E%3Ccircle cx='371' cy='162' r='1' fill='%23fff' opacity='0.50'/%3E%3Ccircle cx='196' cy='88' r='0.7' fill='%23fff' opacity='0.50'/%3E%3Ccircle cx='131' cy='251' r='0.8' fill='%23fff' opacity='0.93'/%3E%3Ccircle cx='160' cy='160' r='0.7' fill='%23fff' opacity='0.53'/%3E%3Ccircle cx='165' cy='5' r='0.6' fill='%23fff' opacity='0.93'/%3E%3Ccircle cx='183' cy='224' r='0.7' fill='%23fff' opacity='0.61'/%3E%3Ccircle cx='155' cy='11' r='1' fill='%23fff' opacity='0.39'/%3E%3Ccircle cx='390' cy='395' r='0.7' fill='%23fff' opacity='0.74'/%3E%3C/svg%3E") 0 0/400px 400px,
+      radial-gradient(ellipse at 75% 20%, rgba(190,90,220,.55), transparent 55%),
+      radial-gradient(ellipse at 15% 80%, rgba(80,60,200,.55), transparent 55%),
+      linear-gradient(#1a1240, #2b1650 50%, #120c2a);
+    background-attachment: fixed;
+  }
+
+  /* ---- top bar ---- */
+  .bar {
+    height: calc(42px + env(safe-area-inset-top)); padding-top: env(safe-area-inset-top);
+    display: flex; align-items: center; justify-content: center;
+    background: linear-gradient(#3a3a3a, #1e1e1e); border-bottom: 1px solid #000;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.12), 0 1px 3px rgba(0,0,0,.4);
+  }
+  .bar h1 { margin: 0; font: bold 17px "Helvetica Neue", Arial, sans-serif; color: #eee; text-shadow: 0 -1px 0 #000; }
+  .bar h1 span { color: #b48ae6; }
+
+  /* ---- card ---- */
+  .wrap { min-height: 0; padding: 16px 16px calc(18px + env(safe-area-inset-bottom)); display: flex; justify-content: center; }
+  .card {
+    flex: 1; max-width: 560px; min-height: 0; display: flex; flex-direction: column;
+    background: #fff; border: 1px solid #bbb; border-radius: 6px; box-shadow: 0 1px 4px rgba(0,0,0,.35); overflow: hidden;
+  }
+  #stage {
+    position: relative; flex: 1; min-height: 0; margin: 10px; border: 1px solid #d4d4d4; border-radius: 4px;
+    background: #f4f4f4; box-shadow: inset 0 1px 3px rgba(0,0,0,.12); overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #photo { width: 100%; height: 100%; object-fit: contain; display: block; cursor: zoom-in; }
+  #photo[hidden] { display: none; }
+  #link {
+    height: 22px; padding: 0 12px; font-size: 12px; color: #999; text-align: center;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #link a { color: #7a4cc2; text-decoration: none; }
+  #link a:hover { text-decoration: underline; }
+  .foot { padding: 10px; border-top: 1px solid #e3e3e3; background: linear-gradient(#f9f9f9, #ececec); display: flex; gap: 8px; }
+
+  /* ---- glossy 2012 buttons ---- */
+  .btn {
+    height: 50px; border-radius: 5px; display: grid; place-items: center; cursor: pointer; padding: 0;
+    touch-action: manipulation; -webkit-tap-highlight-color: transparent; user-select: none;
+  }
+  .btn svg { width: 24px; height: 24px; }
+  .purple {
+    flex: 1; color: #fff; border: 1px solid #4a2785;
+    background: linear-gradient(#a57ee0, #7c4fc9 50%, #6b3fb8 51%, #5c32a6);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.45), 0 1px 2px rgba(0,0,0,.3);
+  }
+  .purple svg { filter: drop-shadow(0 -1px 0 rgba(0,0,0,.4)); }
+  .purple:active { background: linear-gradient(#5c32a6, #6b3fb8 50%, #7c4fc9); box-shadow: inset 0 2px 4px rgba(0,0,0,.35); }
+  .purple:disabled { opacity: .6; cursor: default; }
+  .grey {
+    width: 54px; flex: none; color: #555; border: 1px solid #aaa;
+    background: linear-gradient(#fff, #e6e6e6); box-shadow: inset 0 1px 0 #fff, 0 1px 2px rgba(0,0,0,.2);
+  }
+  .grey svg { filter: drop-shadow(0 1px 0 #fff); }
+  .grey:active { background: linear-gradient(#dcdcdc, #f2f2f2); box-shadow: inset 0 2px 3px rgba(0,0,0,.2); }
+
+  /* ---- loading ---- */
+  #loading { position: absolute; inset: 0; display: flex; flex-direction: column; gap: 10px; align-items: center; justify-content: center; color: #888; font-size: 13px; text-shadow: 0 1px 0 #fff; }
+  #loading[hidden] { display: none; }
+  .spinner { width: 28px; height: 28px; border-radius: 50%; border: 3px solid #ccc; border-top-color: #7c4fc9; animation: spin .8s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .gauge {
+    width: min(240px, 70%); height: 14px; border-radius: 7px; padding: 2px;
+    background: linear-gradient(#d9d9d9, #eee); border: 1px solid #bbb; box-shadow: inset 0 1px 2px rgba(0,0,0,.2);
+  }
+  #gaugeFill {
+    height: 100%; width: 0; border-radius: 5px; transition: width .35s ease-out;
+    background:
+      repeating-linear-gradient(-45deg, rgba(255,255,255,.18) 0 6px, transparent 6px 12px),
+      linear-gradient(#a57ee0, #6b3fb8);
+    background-size: 17px 17px, auto;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.4);
+    animation: stripes .6s linear infinite;
+  }
+  @keyframes stripes { to { background-position: 17px 0, 0 0; } }
+
+  /* ---- history drawer ---- */
+  #backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.5); opacity: 0; pointer-events: none; transition: opacity .3s; z-index: 20; }
+  #backdrop.open { opacity: 1; pointer-events: auto; }
+  #drawer {
+    position: fixed; top: 0; right: 0; bottom: 0; width: min(360px, 86vw); z-index: 21;
+    background: #fff; border-left: 1px solid #999; box-shadow: -4px 0 20px rgba(0,0,0,.5);
+    display: flex; flex-direction: column;
+    transform: translateX(105%); transition: transform .38s cubic-bezier(.2, .9, .25, 1.12);
+  }
+  #drawer.open { transform: translateX(0); }
+  .drawer-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: calc(8px + env(safe-area-inset-top)) 10px 8px 14px;
+    background: linear-gradient(#3a3a3a, #1e1e1e); border-bottom: 1px solid #000;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.12);
+  }
+  .drawer-head h2 { margin: 0; font-size: 16px; color: #eee; text-shadow: 0 -1px 0 #000; }
+  #closeDrawer { width: 44px; height: 44px; }
+  #closeDrawer svg { width: 20px; height: 20px; }
+  #histGrid {
+    flex: 1; overflow-y: auto; padding: 12px 12px calc(16px + env(safe-area-inset-bottom));
+    background: #f4f4f4; box-shadow: inset 0 1px 3px rgba(0,0,0,.1);
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; align-content: start;
+  }
+  /* square tiles via padding-top (aspect-ratio on <button> is unreliable in Safari) */
+  #histGrid button {
+    display: block; position: relative; width: 100%; height: 0; padding: calc(100% - 2px) 0 0; margin: 0; /* -2px = border */
+    border: 1px solid #ccc; border-radius: 4px; overflow: hidden; background: #fff; cursor: pointer;
+    box-shadow: 0 1px 2px rgba(0,0,0,.2);
+  }
+  #histGrid img { position: absolute; inset: 3px; width: calc(100% - 6px); height: calc(100% - 6px); object-fit: cover; display: block; }
+  #histGrid button.current { border-color: #6b3fb8; box-shadow: 0 0 0 2px #7c4fc9; }
+  .hist-empty { grid-column: 1 / -1; color: #999; font-size: 13px; text-align: center; padding: 40px 0; text-shadow: 0 1px 0 #fff; }
+
+  #viewer { position: fixed; inset: 0; background: rgba(0,0,0,.92); display: none; align-items: center; justify-content: center; z-index: 10; cursor: zoom-out; }
+  #viewer.open { display: flex; }
+  #viewer img { max-width: 98vw; max-height: 96vh; }
+</style>
+</head>
+<body>
+<div class="bar"><h1>Random <span>Reddit</span></h1></div>
+
+<div class="wrap"><div class="card">
+  <div id="stage">
+    <img id="photo" alt="" referrerpolicy="no-referrer" hidden>
+    <div id="loading">
+      <div class="spinner"></div>
+      <span id="loadingText">ローディング中……</span>
+      <div class="gauge" role="progressbar" aria-valuemin="0" aria-valuemax="100"><div id="gaugeFill"></div></div>
+    </div>
+  </div>
+  <div id="link">&nbsp;</div>
+  <div class="foot">
+    <button id="next" class="btn purple" disabled aria-label="次の画像">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v5h-5"/></svg>
+    </button>
+    <button id="histBtn" class="btn grey" aria-label="履歴">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M4 12a8 8 0 1 0 2.34-5.66"/><path d="M4 4v5h5"/><path d="M12 8v4l2.5 2.5"/></svg>
+    </button>
+  </div>
+</div></div>
+
+<div id="backdrop"></div>
+<aside id="drawer" aria-label="履歴" aria-hidden="true">
+  <div class="drawer-head"><h2>履歴</h2><button id="closeDrawer" class="btn grey" aria-label="閉じる"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div id="histGrid"></div>
+</aside>
+
+<div id="viewer"><img alt="" referrerpolicy="no-referrer"></div>
+
+<script>
+// ===== settings =====
+const API = "https://arctic-shift.photon-reddit.com/api/posts/search";
+const START = Date.UTC(2013, 0, 1) / 1000;
+const WINDOW = 3 * 3600;    // ± around the random moment
+const SOURCES = ["https://i.redd.it/", "https://i.imgur.com/", "http://i.imgur.com/"];
+const QUEUE_READY = 3;      // hits needed before the first image is shown
+const QUEUE_MAX = 15;       // keep this many images preloaded in the background
+const POOL_LOW = 150;       // fetch another random moment when fewer candidates than this remain
+const WORKERS = 6;
+const API_TIMEOUT = 12000;  // never wait forever for the archive
+const IMG_TIMEOUT = 10000;
+const DECODE_MAX = 3000;
+const STALL_MS = 30000;     // watchdog: rebuild the search if nothing happens for this long
+const MIN_SIDE = 50;        // smaller than this = placeholder / broken
+const STORE_KEY = "randomReddit.candidates.v1";
+const CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+
+const $ = (id) => document.getElementById(id);
+const photo = $("photo"), loading = $("loading"), linkBox = $("link"), btn = $("next");
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+// ===== state =====
+const queue = [];           // verified + downloaded, ready to show
+let pool = [];              // unverified candidates
+let fetching = null;        // in-flight archive refill
+const inflight = new Set(); // AbortControllers of archive requests
+let apiFails = 0, apiCooldownUntil = 0;
+let imgErrStreak = 0, imgCooldownUntil = 0;
+let waiting = false, started = false, pendingShow = false;
+let checked = 0, checkedAtStage = 0, need = QUEUE_READY, haveAtStage = 0;
+let gen = 0, lastProgress = Date.now(), loadingNow = 0;
+const seen = new Set();
+
+// candidate: { kind: "imgur" | "reddit", id, date, sub, post, title }
+//   imgur:  id = imgur image id          → https://i.imgur.com/{id}h.jpg
+//   reddit: id = file name on i.redd.it   → https://i.redd.it/{id}
+const keyOf = (c) => c.kind + ":" + c.id;
+const srcOf = (c) => c.kind === "reddit" ? `https://i.redd.it/${c.id}` : `https://i.imgur.com/${c.id}h.jpg`;
+const fullOf = (c) => c.kind === "reddit" ? `https://i.redd.it/${c.id}` : `https://i.imgur.com/${c.id}.jpg`;
+const thumbOf = (c) => c.kind === "reddit" ? `https://i.redd.it/${c.id}` : `https://i.imgur.com/${c.id}b.jpg`;
+
+// ===== persistence: keep unshown candidate IDs (not images) across reloads =====
+function saveCandidates() {
+  try {
+    const strip = (c) => ({ kind: c.kind, id: c.id, date: c.date ? +c.date : null, sub: c.sub, post: c.post, title: c.title });
+    const keep = [...queue, ...pool.slice(-500).reverse()].filter(c => !c.fallback).map(strip);
+    localStorage.setItem(STORE_KEY, JSON.stringify(keep));
+  } catch {}
+}
+function restoreCandidates() {
+  try {
+    const list = JSON.parse(localStorage.getItem(STORE_KEY) || "[]");
+    for (const c of list) {
+      if (!c || !c.id || (c.kind !== "imgur" && c.kind !== "reddit")) continue;
+      if (seen.has(keyOf(c))) continue;
+      seen.add(keyOf(c));
+      pool.push({ ...c, date: c.date ? new Date(c.date) : null, restored: true });
+    }
+    pool.reverse();          // pop() takes the ones that were first in line
+  } catch {}
+}
+addEventListener("pagehide", saveCandidates);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) saveCandidates();
+  else watchdog();
+});
+
+// ===== archive (Arctic Shift) =====
+const IMGUR_RE = /^https?:\/\/i\.imgur\.com\/([A-Za-z0-9]{5,8})\.(?:jpe?g|png|gifv?|mp4|webp)(?:[?#].*)?$/i;
+const REDDIT_RE = /^https?:\/\/i\.redd\.it\/([A-Za-z0-9_-]+\.(?:jpe?g|png|gif|webp))(?:[?#].*)?$/i;
+function parseUrl(url) {
+  let m = IMGUR_RE.exec(url || "");
+  if (m) {
+    let id = m[1];
+    if (id.length === 6 || id.length === 8) id = id.slice(0, -1); // strip size suffix
+    return { kind: "imgur", id };
+  }
+  m = REDDIT_RE.exec(url || "");
+  if (m) return { kind: "reddit", id: m[1] };
+  return null;
+}
+
+// X-RateLimit-Reset: seconds to wait. Also accept an epoch timestamp, and never
+// wait absurdly long (a huge value here would otherwise freeze the search).
+function resetSeconds(h) {
+  let v = Number(h);
+  if (!Number.isFinite(v) || v <= 0) return 10;
+  if (v > 1e9) v = v - Date.now() / 1000;
+  return Math.min(120, Math.max(1, v));
+}
+
+async function queryWindow(prefix, after, before) {
+  const p = new URLSearchParams({
+    url: prefix, after: String(after), before: String(before),
+    limit: "100", fields: "id,url,created_utc,subreddit,title,over_18",
+  });
+  const ctrl = new AbortController();
+  inflight.add(ctrl);
+  const t = setTimeout(() => ctrl.abort(), API_TIMEOUT);
+  try {
+    const res = await fetch(`${API}?${p}`, { signal: ctrl.signal });
+    if (res.status === 429) {
+      const wait = resetSeconds(res.headers.get("X-RateLimit-Reset"));
+      apiCooldownUntil = Math.max(apiCooldownUntil, Date.now() + wait * 1000);
+      throw new Error("rate limited");
+    }
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();     // body read is still covered by the abort timer
+    const list = Array.isArray(json) ? json : (json && Array.isArray(json.data) ? json.data : []);
+    return list;
+  } finally {
+    clearTimeout(t);
+    inflight.delete(ctrl);
+  }
+}
+
+async function refillPool() {
+  const end = Date.now() / 1000 - 86400;
+  const mid = START + Math.random() * (end - START);
+  const after = Math.floor(mid - WINDOW), before = Math.floor(mid + WINDOW);
+  // ask every source for the same moment, so old (imgur) and new (i.redd.it) eras mix naturally
+  const results = await Promise.allSettled(SOURCES.map(s => queryWindow(s, after, before)));
+  if (results.every(r => r.status === "rejected")) {
+    apiFails++;
+    // back off: 2s, 4s, 8s … up to 60s, then keep retrying
+    apiCooldownUntil = Math.max(apiCooldownUntil, Date.now() + Math.min(60, 2 ** apiFails) * 1000);
+    return;
+  }
+  apiFails = 0;
+  const fresh = [];
+  for (const r of results) {
+    if (r.status !== "fulfilled") continue;
+    for (const post of r.value) {
+      if (!post) continue;
+      const ref = parseUrl(post.url);
+      if (!ref || seen.has(keyOf(ref))) continue;
+      seen.add(keyOf(ref));
+      fresh.push({
+        ...ref,
+        date: post.created_utc ? new Date(post.created_utc * 1000) : null,
+        sub: post.subreddit || "",
+        post: post.id ? `https://redd.it/${post.id}` : null,
+        title: post.title || "",
+      });
+    }
+  }
+  for (let i = fresh.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [fresh[i], fresh[j]] = [fresh[j], fresh[i]];
+  }
+  pool.unshift(...fresh);   // restored candidates (end of array) are used first
+  if (!fresh.length) apiCooldownUntil = Math.max(apiCooldownUntil, Date.now() + 500);
+}
+
+function kickRefill() {
+  if (fetching || Date.now() < apiCooldownUntil) return fetching;
+  const f = refillPool().catch(() => {}).finally(() => { if (fetching === f) fetching = null; });
+  fetching = f;
+  return f;
+}
+
+// ===== fallback: random 7-char imgur ID (only while the archive is unavailable) =====
+function randomCandidate() {
+  const buf = new Uint32Array(7);
+  crypto.getRandomValues(buf);
+  let id = "";
+  for (const n of buf) id += CHARS[n % CHARS.length];
+  return { kind: "imgur", id, fallback: true };
+}
+
+async function nextCandidate(myGen) {
+  while (myGen === gen) {
+    if (pool.length) {
+      if (pool.length < POOL_LOW) kickRefill();   // refill ahead of time
+      // restored candidates (end of array) first, then a random pick so that
+      // consecutive images come from different moments, not one 6-hour window
+      if (pool[pool.length - 1].restored) return pool.pop();
+      const i = Math.floor(Math.random() * pool.length);
+      const c = pool[i];
+      pool[i] = pool[pool.length - 1];
+      pool.pop();
+      return c;
+    }
+    const f = kickRefill();
+    if (f) { await f; continue; }             // request finished (bounded by timeout)
+    // archive is failing / rate limited: don't sit idle
+    if (apiFails >= 1) return randomCandidate();
+    await sleep(Math.min(1000, Math.max(100, apiCooldownUntil - Date.now())));
+  }
+  return null;
+}
+
+// ===== check + preload in one request =====
+// imgur: "h" = 1024px version; removed images come back as removed.png (161x81).
+// i.redd.it: removed images fail to load (error) — tiny images are treated as placeholders too.
+function load(c) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.referrerPolicy = "no-referrer";
+    let done = false;
+    const finish = (v) => {
+      if (done) return;
+      done = true; clearTimeout(t);
+      if (!v) img.onload = img.onerror = null;
+      resolve(v);
+    };
+    const t = setTimeout(() => { img.src = ""; finish(null); }, IMG_TIMEOUT);
+    img.onload = () => {
+      imgErrStreak = 0;
+      const w = img.naturalWidth, h = img.naturalHeight;
+      if (c.kind === "imgur" && w === 161 && h === 81) return finish(null);
+      if (w < MIN_SIDE || h < MIN_SIDE) return finish(null);
+      // decode() can stall on some browsers; don't let it block
+      Promise.race([img.decode().catch(() => {}), sleep(DECODE_MAX)]).then(() => finish(img));
+    };
+    img.onerror = () => {
+      if (++imgErrStreak > 20) { imgCooldownUntil = Date.now() + 8000; imgErrStreak = 0; }
+      finish(null);
+    };
+    img.src = srcOf(c);
+  });
+}
+
+async function worker(myGen) {
+  while (myGen === gen) {
+    try {
+      // when the archive is back, fallback images may be replaced by real Reddit ones
+      const used = pool.length ? queue.filter(q => !q.fallback).length : queue.length;
+      if (used + loadingNow >= QUEUE_MAX) { lastProgress = Date.now(); await sleep(400); continue; }
+      if (Date.now() < imgCooldownUntil) { lastProgress = Date.now(); await sleep(500); continue; }
+      const c = await nextCandidate(myGen);
+      if (!c) continue;
+      const vk = "v:" + keyOf(c);
+      if (seen.has(vk)) continue;
+      seen.add(vk);
+      let img;
+      loadingNow++;
+      try { img = await load(c); } finally { loadingNow--; }
+      checked++;
+      lastProgress = Date.now();
+      if (img) {
+        c.src = img.src;
+        c.ref = img;            // keep the decoded image alive until it's shown
+        queue.push(c);
+        if (queue.length > QUEUE_MAX) {
+          const j = queue.findIndex(q => q.fallback);
+          if (j >= 0) queue.splice(j, 1);
+        }
+        onQueueChanged();
+      }
+      renderProgress();
+    } catch (e) {
+      await sleep(1000);        // a worker must never die
+    }
+  }
+}
+
+// ===== watchdog: if nothing moves for a while, rebuild the search from scratch =====
+function startWorkers() {
+  gen++;
+  for (let i = 0; i < WORKERS; i++) worker(gen);
+}
+function rebuild() {
+  for (const ctrl of inflight) ctrl.abort();
+  inflight.clear();
+  fetching = null;
+  imgErrStreak = 0; imgCooldownUntil = 0;
+  apiCooldownUntil = Math.min(apiCooldownUntil, Date.now() + 60000);
+  lastProgress = Date.now();
+  startWorkers();               // old workers stop at their next step
+}
+function watchdog() {
+  if (document.hidden) return;
+  if (Date.now() - lastProgress > STALL_MS) rebuild();
+  if (waiting && queue.length && !pendingShow) next();   // a missed wake-up
+}
+setInterval(watchdog, 5000);
+// keep reconnecting to the archive (respecting the back-off) even while the queue is full,
+// so real Reddit candidates are ready again as soon as it recovers
+setInterval(() => { if (!document.hidden && pool.length < POOL_LOW) kickRefill(); }, 1000);
+addEventListener("pageshow", (e) => { if (e.persisted) { lastProgress = 0; watchdog(); } });
+
+// ===== loading gauge =====
+function renderProgress() {
+  if (loading.hidden) return;
+  const have = Math.min(queue.length, need);
+  // each found image fills one step; within a step the bar creeps forward as candidates are checked
+  const creep = 1 - Math.exp(-(checked - checkedAtStage) / 40);
+  const pct = Math.min(99, ((have + creep * 0.9) / need) * 100);
+  $("gaugeFill").style.width = pct.toFixed(1) + "%";
+  if (have > haveAtStage) { haveAtStage = have; checkedAtStage = checked; }
+}
+setInterval(renderProgress, 500);
+
+// ===== display =====
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+}
+const A = (href, text) => `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>`;
+const histList = [];        // newest last
+let current = null;
+
+function show(c, fromHistory = false) {
+  current = c;
+  if (!fromHistory) histList.push(c);
+  photo.src = c.src || srcOf(c);
+  c.ref = null;               // the <img> on screen holds it now
+  photo.alt = c.title || c.id;
+  photo.dataset.full = fullOf(c);
+  photo.hidden = false;
+  loading.hidden = true;
+  const parts = [c.kind === "reddit"
+    ? A(`https://i.redd.it/${c.id}`, `i.redd.it/${c.id}`)
+    : A(`https://imgur.com/${c.id}`, `imgur.com/${c.id}`)];
+  if (c.date) parts.push(esc(c.date.toISOString().slice(0, 10)));
+  if (c.post) parts.push(A(c.post, `r/${c.sub}`));
+  linkBox.innerHTML = parts.join(" · ");
+  if (drawer.classList.contains("open")) renderHistory();
+}
+function showLoading(n) {
+  need = n; haveAtStage = 0; checkedAtStage = checked;
+  photo.hidden = true;
+  loading.hidden = false;
+  linkBox.innerHTML = "&nbsp;";
+  $("gaugeFill").style.width = "0%";
+  renderProgress();
+}
+
+function next() {
+  if (queue.length) {
+    // prefer real Reddit posts over fallback (random-ID) images once the archive is back
+    const i = Math.max(0, queue.findIndex(c => !c.fallback));
+    waiting = false;
+    show(queue.splice(i, 1)[0]);
+    return;
+  }
+  if (!waiting) { waiting = true; showLoading(1); }
+}
+
+function onQueueChanged() {
+  if (!started) {
+    if (queue.length < QUEUE_READY) return;
+    started = true;
+    btn.disabled = false;
+    pendingShow = true;
+    $("gaugeFill").style.width = "100%";
+    setTimeout(() => { pendingShow = false; if (!current || waiting) next(); }, 200); // let the gauge visibly reach 100%
+  } else if (waiting && !pendingShow) {
+    pendingShow = true;
+    $("gaugeFill").style.width = "100%";
+    setTimeout(() => { pendingShow = false; if (waiting) next(); }, 150);
+  }
+}
+
+// ===== history drawer =====
+const drawer = $("drawer"), backdrop = $("backdrop"), histGrid = $("histGrid");
+function renderHistory() {
+  histGrid.innerHTML = "";
+  if (!histList.length) {
+    histGrid.innerHTML = '<div class="hist-empty">まだ履歴はありません</div>';
+    return;
+  }
+  for (let i = histList.length - 1; i >= 0; i--) {
+    const c = histList[i];
+    const b = document.createElement("button");
+    b.setAttribute("aria-label", c.title || c.id);
+    if (c === current) b.className = "current";
+    const img = document.createElement("img");
+    img.referrerPolicy = "no-referrer";
+    img.loading = "lazy";
+    img.alt = "";
+    img.src = thumbOf(c);
+    b.append(img);
+    b.onclick = () => { waiting = false; show(c, true); closeHistory(); };
+    histGrid.append(b);
+  }
+}
+function openHistory() {
+  renderHistory();
+  drawer.classList.add("open"); backdrop.classList.add("open");
+  drawer.setAttribute("aria-hidden", "false");
+  histGrid.scrollTop = 0;
+}
+function closeHistory() {
+  drawer.classList.remove("open"); backdrop.classList.remove("open");
+  drawer.setAttribute("aria-hidden", "true");
+}
+$("histBtn").addEventListener("click", openHistory);
+$("closeDrawer").addEventListener("click", closeHistory);
+backdrop.addEventListener("click", closeHistory);
+
+btn.addEventListener("click", next);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") { $("viewer").classList.remove("open"); closeHistory(); return; }
+  if (drawer.classList.contains("open")) return;
+  if (e.target instanceof HTMLButtonElement && (e.key === " " || e.key === "Enter")) {
+    // native button activation handles it; just block auto-repeat while held
+    if (e.repeat) e.preventDefault();
+    return;
+  }
+  if ((e.key === " " || e.key === "Enter" || e.key === "ArrowRight") && !btn.disabled) {
+    e.preventDefault();
+    if (!e.repeat) next();
+  }
+});
+photo.addEventListener("click", () => {
+  const v = $("viewer");
+  v.querySelector("img").src = photo.dataset.full;
+  v.classList.add("open");
+});
+$("viewer").addEventListener("click", () => $("viewer").classList.remove("open"));
+
+// ===== start =====
+restoreCandidates();
+showLoading(QUEUE_READY);
+startWorkers();
+</script>
+</body>
+</html>
