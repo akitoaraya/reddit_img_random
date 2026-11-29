@@ -205,6 +205,7 @@ let imgErrStreak = 0, imgCooldownUntil = 0;
 let waiting = false, started = false, pendingShow = false;
 let checked = 0, checkedAtStage = 0, need = QUEUE_READY, haveAtStage = 0;
 let gen = 0, lastProgress = Date.now(), loadingNow = 0;
+let filterGen = 0;          // bumped on every NSFW toggle: anything loaded before it is discarded
 const seen = new Set();
 
 // candidate: { kind: "imgur" | "reddit", id, date, sub, post, title }
@@ -419,10 +420,12 @@ async function worker(myGen) {
       if (seen.has(vk)) continue;
       seen.add(vk);
       let img;
+      const fg = filterGen;
       loadingNow++;
       try { img = await load(c); } finally { loadingNow--; }
       checked++;
       lastProgress = Date.now();
+      if (img && (fg !== filterGen || !allowed(c))) { img.src = ""; img = null; }  // toggled meanwhile
       if (img) {
         c.src = img.src;
         c.ref = img;            // keep the decoded image alive until it's shown
@@ -529,11 +532,13 @@ function onQueueChanged() {
     btn.disabled = false;
     pendingShow = true;
     $("gaugeFill").style.width = "100%";
-    setTimeout(() => { pendingShow = false; if (!current || waiting) next(); }, 200); // let the gauge visibly reach 100%
+    const fg = filterGen;
+    setTimeout(() => { pendingShow = false; if (fg === filterGen && (!current || waiting)) next(); }, 200); // let the gauge visibly reach 100%
   } else if (waiting && !pendingShow) {
     pendingShow = true;
     $("gaugeFill").style.width = "100%";
-    setTimeout(() => { pendingShow = false; if (waiting) next(); }, 150);
+    const fg = filterGen;
+    setTimeout(() => { pendingShow = false; if (fg === filterGen && waiting) next(); }, 150);
   }
 }
 
@@ -549,12 +554,24 @@ function initNsfw() {
     hideNsfw = box.checked;
     try { localStorage.setItem(NSFW_KEY, hideNsfw ? "1" : "0"); } catch {}
     box.blur();                 // so Space / Enter go back to "next"
-    if (!hideNsfw) return;
-    for (let i = queue.length - 1; i >= 0; i--) if (!allowed(queue[i])) queue.splice(i, 1);
-    pool = pool.filter(allowed);
-    if (current && !allowed(current) && started) next();
-    if (drawer.classList.contains("open")) renderHistory();
+    restartQueue();
   });
+}
+// A clean switch: throw away every preloaded image (and any still loading), show the
+// loading screen, and start over with candidates that match the new setting.
+function restartQueue() {
+  filterGen++;
+  for (const c of queue) { if (c.ref) c.ref.src = ""; c.ref = null; }
+  queue.length = 0;
+  if (hideNsfw) pool = pool.filter(allowed);
+  $("viewer").classList.remove("open");
+  $("viewer").querySelector("img").removeAttribute("src");
+  photo.removeAttribute("src");
+  current = null;
+  started = false; waiting = true; pendingShow = false;
+  btn.disabled = true;
+  showLoading(QUEUE_READY);
+  lastProgress = Date.now();
 }
 
 // ===== history drawer =====
