@@ -176,12 +176,15 @@
 // ===== settings =====
 const API = "https://arctic-shift.photon-reddit.com/api/posts/search";
 const START = Date.UTC(2013, 0, 1) / 1000;
-const WINDOW = 3 * 3600;    // ± around the random moment
 const SOURCES = ["https://i.redd.it/", "https://i.imgur.com/", "http://i.imgur.com/"];
+const REDDIT_FROM = Date.UTC(2016, 4, 1) / 1000;  // i.redd.it did not exist before this
 const QUEUE_READY = 3;      // hits needed before the first image is shown
 const QUEUE_MAX = 15;       // keep this many images preloaded in the background
-const POOL_LOW = 40;        // fetch another random moment when fewer candidates than this remain
-const PER_WINDOW = 12;      // use only this many posts from each moment, so many moments mix
+const POOL_LOW = 60;        // fetch another random moment when fewer candidates than this remain
+const MIN_ERAS = 4;         // …or when the pool holds fewer different periods than this
+const PER_REFILL = 50;      // use at most this many posts from one refill
+const SPAN_MAX = 365;       // each refill looks at up to this many days from a random moment
+const SPAN_MIN = 7;         // (shrunk automatically if such long queries are slow)
 const MAX_REFILLS = 2;      // archive requests in parallel (only while the archive is healthy)
 const WORKERS = 6;
 const API_TIMEOUT = 12000;  // never wait forever for the archive
@@ -200,7 +203,8 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 // ===== state =====
 const queue = [];           // verified + downloaded, ready to show
-let pool = [];              // unverified candidates
+let pool = [];              // unverified candidates (c.era = which refill / period it came from)
+let eraSeq = 0, lastEra = -1;
 const refills = new Set();  // in-flight archive refills
 const inflight = new Set(); // AbortControllers of archive requests
 let apiFails = 0, apiCooldownUntil = 0;
@@ -223,7 +227,14 @@ const thumbOf = (c) => c.kind === "reddit" ? `https://i.redd.it/${c.id}` : `http
 function saveCandidates() {
   try {
     const strip = (c) => ({ kind: c.kind, id: c.id, date: c.date ? +c.date : null, sub: c.sub, post: c.post, title: c.title, nsfw: c.nsfw });
-    const keep = [...queue, ...pool.slice(-500).reverse()].filter(c => !c.fallback).map(strip);
+    // pool is grouped by moment: shuffle it so the restored list is already well mixed
+    const rest = pool.filter(c => !c.restored);
+    for (let i = rest.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [rest[i], rest[j]] = [rest[j], rest[i]];
+    }
+    const keep = [...queue, ...pool.filter(c => c.restored).reverse(), ...rest].slice(0, 300)
+      .filter(c => !c.fallback).map(strip);
     localStorage.setItem(STORE_KEY, JSON.stringify(keep));
   } catch {}
 }
@@ -294,12 +305,53 @@ async function queryWindow(prefix, after, before) {
   }
 }
 
+// ----- thinning: ask for URLs that start with a few random characters of the file name -----
+// File names on i.redd.it / imgur are random, so "https://i.redd.it/k7" matches about 1/1296
+// of all posts, spread evenly over time. The same 100 results then cover days or weeks
+// instead of a few minutes: one request yields many different dates.
+// How many characters to add is learned per source and year from what comes back.
+const THIN_KEY = "randomReddit.thin.v2";
+const ALNUM_LOWER = "abcdefghijklmnopqrstuvwxyz0123456789";
+const ALNUM = ALNUM_LOWER + "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+let thin = {}, spanDays = SPAN_MAX;
+try {
+  const t = JSON.parse(localStorage.getItem(THIN_KEY) || "{}") || {};
+  thin = t.thin || {};
+  if (t.spanDays >= SPAN_MIN && t.spanDays <= SPAN_MAX) spanDays = t.spanDays;
+} catch {}
+function randChars(n, alphabet) {
+  let r = "";
+  for (let i = 0; i < n; i++) r += alphabet[Math.floor(Math.random() * alphabet.length)];
+  return r;
+}
+async function querySource(source, after, before) {
+  const key = source + "|" + new Date(after * 1000).getUTCFullYear();
+  let n = thin[key] ?? (source.includes("redd.it") ? 4 : 3);
+  const alphabet = source.includes("redd.it") ? ALNUM_LOWER : ALNUM;
+  const t0 = Date.now();
+  try {
+    const list = await queryWindow(source + randChars(n, alphabet), after, before);
+    // a full page means the results stopped early in the period: thin more next time
+    if (list.length >= 100) n++;
+    else if (list.length < 30) n--;
+    if (Date.now() - t0 < 4000) spanDays = Math.min(SPAN_MAX, spanDays * 1.2);
+    return list;
+  } catch (e) {
+    if (e && e.name === "AbortError") spanDays = Math.max(SPAN_MIN, spanDays / 2); // too slow: shorter period
+    throw e;
+  } finally {
+    thin[key] = Math.max(0, Math.min(6, n));
+    try { localStorage.setItem(THIN_KEY, JSON.stringify({ thin, spanDays: Math.round(spanDays) })); } catch {}
+  }
+}
+
 async function refillPool() {
   const end = Date.now() / 1000 - 86400;
-  const mid = START + Math.random() * (end - START);
-  const after = Math.floor(mid - WINDOW), before = Math.floor(mid + WINDOW);
-  // ask every source for the same moment, so old (imgur) and new (i.redd.it) eras mix naturally
-  const results = await Promise.allSettled(SOURCES.map(s => queryWindow(s, after, before)));
+  const after = Math.floor(START + Math.random() * (end - START));
+  const before = Math.floor(Math.min(end, after + spanDays * 86400));
+  // ask every source for the same period, so old (imgur) and new (i.redd.it) eras mix naturally
+  const sources = SOURCES.filter(s => !s.includes("redd.it") || before > REDDIT_FROM);
+  const results = await Promise.allSettled(sources.map(s => querySource(s, after, before)));
   if (results.every(r => r.status === "rejected")) {
     apiFails++;
     // back off: 2s, 4s, 8s … up to 60s, then keep retrying
@@ -328,11 +380,10 @@ async function refillPool() {
     const j = Math.floor(Math.random() * (i + 1));
     [fresh[i], fresh[j]] = [fresh[j], fresh[i]];
   }
-  // one moment can return up to 300 posts; taking them all would make the next few dozen
-  // images come from the same few hours. Take a random handful and move on.
   const dup = new Set();
-  fresh = fresh.filter(c => !dup.has(keyOf(c)) && dup.add(keyOf(c))).slice(0, PER_WINDOW);
-  for (const c of fresh) seen.add(keyOf(c));
+  fresh = fresh.filter(c => !dup.has(keyOf(c)) && dup.add(keyOf(c))).slice(0, PER_REFILL);
+  const era = ++eraSeq;
+  for (const c of fresh) { seen.add(keyOf(c)); c.era = era; }
   pool.unshift(...fresh);   // restored candidates (end of array) are used first
   if (!fresh.length) apiCooldownUntil = Math.max(apiCooldownUntil, Date.now() + 500);
 }
@@ -355,18 +406,31 @@ function randomCandidate() {
   return { kind: "imgur", id, fallback: true };
 }
 
+// Pick from a different period (refill) than last time, then a random post in it
+// (whose dates are already spread over weeks), so consecutive images differ in year too.
+function takeMixed() {
+  const eras = [...new Set(pool.map(c => c.era))];
+  const others = eras.length > 1 ? eras.filter(e => e !== lastEra) : eras;
+  const era = others[Math.floor(Math.random() * others.length)];
+  const idx = [];
+  pool.forEach((c, i) => { if (c.era === era) idx.push(i); });
+  const i = idx[Math.floor(Math.random() * idx.length)];
+  const c = pool[i];
+  pool.splice(i, 1);
+  lastEra = era;
+  return c;
+}
+function poolLow() {
+  if (pool.length < POOL_LOW) return true;
+  return new Set(pool.map(c => c.era)).size < MIN_ERAS;
+}
+
 async function nextCandidate(myGen) {
   while (myGen === gen) {
     if (pool.length) {
-      if (pool.length < POOL_LOW) kickRefill();   // refill ahead of time
-      // restored candidates (end of array) first, then a random pick so that
-      // consecutive images come from different moments, not one 6-hour window
-      if (pool[pool.length - 1].restored) return pool.pop();
-      const i = Math.floor(Math.random() * pool.length);
-      const c = pool[i];
-      pool[i] = pool[pool.length - 1];
-      pool.pop();
-      return c;
+      if (poolLow()) kickRefill();                // refill ahead of time
+      if (pool[pool.length - 1].restored) return pool.pop();   // restored ones first
+      return takeMixed();
     }
     const f = kickRefill();
     if (f) { await f; continue; }             // request finished (bounded by timeout)
@@ -474,7 +538,7 @@ function watchdog() {
 setInterval(watchdog, 5000);
 // keep reconnecting to the archive (respecting the back-off) even while the queue is full,
 // so real Reddit candidates are ready again as soon as it recovers
-setInterval(() => { if (!document.hidden && pool.length < POOL_LOW) kickRefill(); }, 1000);
+setInterval(() => { if (!document.hidden && poolLow()) kickRefill(); }, 1000);
 addEventListener("pageshow", (e) => { if (e.persisted) { lastProgress = 0; watchdog(); } });
 
 // ===== loading gauge =====
