@@ -33,18 +33,25 @@
   .bar h1 { margin: 0; font: bold 17px "Helvetica Neue", Arial, sans-serif; color: #eee; text-shadow: 0 -1px 0 #000; }
   .bar h1 span { color: #b48ae6; }
   .bar { position: relative; }
-  /* filter: small and quiet, at the left of the bar. The real <select> is transparent on top
-     (16px, so iOS doesn't zoom in when it is tapped); the small label underneath shows the choice. */
-  #filterBox {
-    position: absolute; left: 8px; bottom: 10px; height: 22px; padding: 0 17px 0 7px;
+  /* dropdowns: small and quiet, at both ends of the bar. The real <select> is transparent on
+     top (16px, so iOS doesn't zoom in when it is tapped); the small label underneath shows the choice. */
+  .dd {
+    position: absolute; bottom: 10px; height: 22px; padding: 0 17px 0 7px;
     display: flex; align-items: center; font-size: 11px; color: #999; white-space: nowrap;
     background: #262626 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0h8L4 5z' fill='%23888'/%3E%3C/svg%3E") no-repeat right 6px center;
     border: 1px solid #111; border-radius: 3px; box-shadow: inset 0 1px 2px rgba(0,0,0,.5), 0 1px 0 rgba(255,255,255,.08);
     -webkit-tap-highlight-color: transparent;
   }
-  #filterBox:hover, #filterBox:focus-within { color: #ccc; }
-  #filterBox.on { color: #c9a8f0; }
-  #filter { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; cursor: pointer; border: 0; margin: 0; }
+  #filterBox { left: 8px; }
+  #nsfwBox { right: 8px; }
+  .dd:hover, .dd:focus-within { color: #ccc; }
+  .dd.on { color: #c9a8f0; }
+  @media (max-width: 360px) {   /* narrow phones: keep the title clear of both dropdowns */
+    .bar h1 { font-size: 14px; }
+    .dd { padding: 0 14px 0 5px; background-position: right 4px center; }
+    #filterBox { left: 6px; } #nsfwBox { right: 6px; }
+  }
+  .dd select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; cursor: pointer; border: 0; margin: 0; }
 
   /* ---- card ---- */
   .wrap { min-height: 0; padding: 16px 16px calc(18px + env(safe-area-inset-bottom)); display: flex; justify-content: center; }
@@ -150,15 +157,19 @@
 </head>
 <body>
 <div class="bar">
-  <label id="filterBox"><span id="filterLabel">All</span><select id="filter" aria-label="Filter">
+  <label id="filterBox" class="dd"><span id="filterLabel">All</span><select id="filter" aria-label="Filter">
     <option value="all">All</option>
-    <option value="sfw">Hide NSFW</option>
-    <option value="nsfw">Only NSFW</option>
     <option value="gif">Only GIF</option>
+    <option value="video">Only Video</option>
     <option value="meme">Only Meme</option>
     <option value="anime">Only Anime</option>
   </select></label>
   <h1>Random <span>Reddit</span></h1>
+  <label id="nsfwBox" class="dd"><span id="nsfwLabel">Show NSFW</span><select id="nsfwSel" aria-label="NSFW">
+    <option value="show">Show NSFW</option>
+    <option value="hide">Hide NSFW</option>
+    <option value="only">NSFW only</option>
+  </select></label>
 </div>
 
 <div class="wrap"><div class="card">
@@ -198,6 +209,12 @@ const SOURCES = ["https://i.redd.it/", "https://i.imgur.com/", "http://i.imgur.c
 const REDDIT_FROM = Date.UTC(2016, 4, 1) / 1000;  // i.redd.it did not exist before this
 const QUEUE_READY = 3;      // hits needed before the first image is shown
 const QUEUE_MAX = 15;       // keep this many images preloaded in the background
+// videos (Only Video) are heavy: preload only a few, a couple at a time, and start with one
+const VIDEO_QUEUE_MAX = 4, VIDEO_LOADING_MAX = 2;
+const queueMax = () => filter === "video" ? VIDEO_QUEUE_MAX : QUEUE_MAX;
+const readyCount = () => filter === "video" ? 1 : QUEUE_READY;
+const VIDEO_FROM = Date.UTC(2017, 5, 1) / 1000;   // Reddit-hosted video (v.redd.it) starts mid-2017
+const HLS_SRC = "https://cdn.jsdelivr.net/npm/hls.js@1.5.20/dist/hls.min.js";
 const POOL_LOW = 60;        // fetch more when fewer candidates than this remain
 const MIN_YEARS = 8;        // …or when the pool covers fewer different years than this
 const PER_REFILL = 50;      // use at most this many posts from one refill
@@ -211,11 +228,13 @@ const ANIM_TIMEOUT = 20000; // GIFs / videos are bigger
 const DECODE_MAX = 3000;
 const STALL_MS = 30000;     // watchdog: rebuild the search if nothing happens for this long
 const MIN_SIDE = 50;        // smaller than this = placeholder / broken
-const STORE_BASE = "randomReddit.candidates.v3";   // + ".<filter>" except for "All"
-const storeKey = () => filter === "all" ? STORE_BASE : STORE_BASE + "." + filter;
+const STORE_BASE = "randomReddit.candidates.v3";   // + ".<filter>.<nsfw>" except for All + Show
+const storeKey = () => filter === "all" && nsfwMode === "show" ? STORE_BASE : `${STORE_BASE}.${filter}.${nsfwMode}`;
 try { ["randomReddit.candidates.v1", "randomReddit.candidates.v2", "randomReddit.thin.v2"].forEach(k => localStorage.removeItem(k)); } catch {} // older lists were biased to a few years
-const NSFW_KEY = "randomReddit.hideNsfw";   // old checkbox (migrated to the filter)
+const OLD_NSFW_KEY = "randomReddit.hideNsfw";   // old checkbox (migrated)
 const FILTER_KEY = "randomReddit.filter";
+const NSFW_MODE_KEY = "randomReddit.nsfw";
+const VOLUME_KEY = "randomReddit.volume";
 // subreddit-based filters (the archive is asked for these subreddits only)
 const MEME_SUBS = ["memes", "dankmemes", "me_irl", "AdviceAnimals", "wholesomememes"];
 const ANIME_SUBS = ["awwnime", "Animemes", "animenocontext", "Animewallpaper", "AnimeART"];
@@ -239,27 +258,38 @@ let apiFails = 0, apiCooldownUntil = 0;
 let imgErrStreak = 0, imgCooldownUntil = 0;
 let waiting = false, started = false, pendingShow = false;
 let checked = 0, checkedAtStage = 0, need = QUEUE_READY, haveAtStage = 0;
-let gen = 0, lastProgress = Date.now(), loadingNow = 0;
+let gen = 0, lastProgress = Date.now();
+// loads in progress, counted per filter setting: loads left over from before a switch
+// (thrown away when they finish) must not block the new setting's loads
+const loadingBy = {};
+const loadingNow = () => loadingBy[filterGen] || 0;
 let filterGen = 0;          // bumped on every filter change: anything loaded before it is discarded
-let filter = "all";         // all | sfw | nsfw | gif | meme | anime
+let filter = "all";         // all | gif | video | meme | anime
+let nsfwMode = "show";      // show | hide | only
 const seen = new Set();
 
 // candidate: { kind: "imgur" | "reddit", id, anim, date, sub, post, title, nsfw }
 //   imgur:  id = imgur image id          → https://i.imgur.com/{id}h.jpg
 //           animated (gif / gifv / mp4)  → https://i.imgur.com/{id}.mp4 (played as a video)
 //   reddit: id = file name on i.redd.it   → https://i.redd.it/{id} (a .gif animates as is)
+//   vreddit: id = v.redd.it video id      → its HLS playlist (video + sound), played with controls
 const keyOf = (c) => c.kind + ":" + c.id;
-const isVideo = (c) => c.kind === "imgur" && c.anim;
+const isVReddit = (c) => c.kind === "vreddit";
+const isVideo = (c) => (c.kind === "imgur" && c.anim) || isVReddit(c);
 const srcOf = (c) => c.kind === "reddit" ? `https://i.redd.it/${c.id}`
+  : isVReddit(c) ? (c.hls || `https://v.redd.it/${c.id}/HLSPlaylist.m3u8`)
   : isVideo(c) ? `https://i.imgur.com/${c.id}.mp4` : `https://i.imgur.com/${c.id}h.jpg`;
 const fullOf = (c) => c.kind === "reddit" ? `https://i.redd.it/${c.id}`
+  : isVReddit(c) ? `https://v.redd.it/${c.id}`
   : isVideo(c) ? `https://i.imgur.com/${c.id}.mp4` : `https://i.imgur.com/${c.id}.jpg`;
-const thumbOf = (c) => c.kind === "reddit" ? `https://i.redd.it/${c.id}` : `https://i.imgur.com/${c.id}b.jpg`;
+const PLAY_THUMB = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="#333"/><path d="M15 12l14 8-14 8z" fill="#bbb"/></svg>');
+const thumbOf = (c) => c.kind === "reddit" ? `https://i.redd.it/${c.id}`
+  : isVReddit(c) ? (c.thumb || PLAY_THUMB) : `https://i.imgur.com/${c.id}b.jpg`;
 
 // ===== persistence: keep unshown candidate IDs (not images) across reloads =====
 function saveCandidates() {
   try {
-    const strip = (c) => ({ kind: c.kind, id: c.id, anim: !!c.anim, date: c.date ? +c.date : null, sub: c.sub, post: c.post, title: c.title, nsfw: c.nsfw });
+    const strip = (c) => ({ kind: c.kind, id: c.id, anim: !!c.anim, date: c.date ? +c.date : null, sub: c.sub, post: c.post, title: c.title, nsfw: c.nsfw, hls: c.hls, fb: c.fb, thumb: c.thumb });
     // pool is grouped by moment: shuffle it so the restored list is already well mixed
     const rest = pool.filter(c => !c.restored);
     for (let i = rest.length - 1; i > 0; i--) {
@@ -275,7 +305,7 @@ function restoreCandidates() {
   try {
     const list = JSON.parse(localStorage.getItem(storeKey()) || "[]");
     for (const c of list) {
-      if (!c || !c.id || (c.kind !== "imgur" && c.kind !== "reddit")) continue;
+      if (!c || !c.id || !["imgur", "reddit", "vreddit"].includes(c.kind)) continue;
       if (seen.has(keyOf(c)) || seen.has("v:" + keyOf(c)) || !allowed(c)) continue;
       seen.add(keyOf(c));
       const date = c.date ? new Date(c.date) : null;
@@ -292,6 +322,7 @@ document.addEventListener("visibilitychange", () => {
 // ===== archive (Arctic Shift) =====
 const IMGUR_RE = /^https?:\/\/i\.imgur\.com\/([A-Za-z0-9]{5,8})\.(jpe?g|png|gifv?|mp4|webp)(?:[?#].*)?$/i;
 const REDDIT_RE = /^https?:\/\/i\.redd\.it\/([A-Za-z0-9_-]+\.(?:jpe?g|png|gif|webp))(?:[?#].*)?$/i;
+const VREDDIT_RE = /^https?:\/\/v\.redd\.it\/([A-Za-z0-9]+)\/?(?:[?#].*)?$/i;
 function parseUrl(url) {
   let m = IMGUR_RE.exec(url || "");
   if (m) {
@@ -301,6 +332,8 @@ function parseUrl(url) {
   }
   m = REDDIT_RE.exec(url || "");
   if (m) return { kind: "reddit", id: m[1], anim: /\.gif$/i.test(m[1]) };
+  m = VREDDIT_RE.exec(url || "");
+  if (m) return { kind: "vreddit", id: m[1], anim: true };
   return null;
 }
 
@@ -318,6 +351,8 @@ function resetSeconds(h) {
 const noParam = {};
 async function queryWindow(prefix, after, before, extra = {}) {
   const q = { after: String(after), before: String(before), limit: "100", fields: "id,url,created_utc,subreddit,title,over_18" };
+  // videos: also ask for the player info (sound or not, HLS / fallback URLs, thumbnail)
+  if (prefix.includes("v.redd.it") && !noParam.media) q.fields += ",media,secure_media,thumbnail";
   if (!(extra.subreddit && noParam.subUrl)) q.url = prefix;
   if (extra.subreddit) q.subreddit = extra.subreddit;
   if (extra.over_18 != null && !noParam.over18) q.over_18 = String(extra.over_18);
@@ -335,6 +370,7 @@ async function queryWindow(prefix, after, before, extra = {}) {
     if (res.status === 400) {
       if (q.over_18) noParam.over18 = true;
       else if (q.subreddit && q.url) noParam.subUrl = true;
+      else if (q.fields.includes("media")) noParam.media = true;
     }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();     // body read is still covered by the abort timer
@@ -378,18 +414,19 @@ function randChars(n, alphabet) {
 // what to ask the archive for under the current filter
 function requestExtra() {
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
-  if (filter === "nsfw") return { over_18: true };
-  if (filter === "meme") return { subreddit: pick(MEME_SUBS) };
-  if (filter === "anime") return { subreddit: pick(ANIME_SUBS) };
-  if (filter === "gif" && Math.random() < 0.75) return { subreddit: pick(GIF_SUBS) };
-  return {};
+  const e = nsfwMode === "only" ? { over_18: true } : {};
+  if (filter === "meme") e.subreddit = pick(MEME_SUBS);
+  if (filter === "anime") e.subreddit = pick(ANIME_SUBS);
+  if (filter === "gif" && Math.random() < 0.75) e.subreddit = pick(GIF_SUBS);
+  return e;
 }
 function tuneOf(source, year, extra = {}) {
-  const tag = extra.subreddit ? "|r/" + extra.subreddit.toLowerCase() : extra.over_18 ? "|nsfw" : "";
+  const tag = (extra.subreddit ? "|r/" + extra.subreddit.toLowerCase() : "") + (extra.over_18 ? "|nsfw" : "");
   const k = source + "|" + year + tag;
   const t = tune[k] || (tune[k] = {});
   // one subreddit (or NSFW only) is far smaller than everything: start with less thinning
-  if (!(t.n >= 0 && t.n <= 6)) t.n = Math.max(0, (source.includes("redd.it") ? 4 : 3) - (extra.subreddit ? 3 : extra.over_18 ? 1 : 0));
+  const base = source.includes("i.redd.it") ? 4 : 3;
+  if (!(t.n >= 0 && t.n <= 6)) t.n = Math.max(0, base - (extra.subreddit ? 3 : 0) - (extra.over_18 ? 1 : 0));
   // busy i.redd.it years start with a shorter period; both adapt from there
   if (!(t.span >= SPAN_MIN && t.span <= SPAN_MAX)) t.span = source.includes("redd.it") && year >= 2018 ? 90 : SPAN_MAX;
   return t;
@@ -397,7 +434,8 @@ function tuneOf(source, year, extra = {}) {
 async function querySource(source, year) {
   const extra = requestExtra();
   const t = tuneOf(source, year, extra);
-  const y0 = Math.max(START, Date.UTC(year, 0, 1) / 1000, source.includes("redd.it") ? REDDIT_FROM : 0);
+  const y0 = Math.max(START, Date.UTC(year, 0, 1) / 1000,
+    source.includes("v.redd.it") ? VIDEO_FROM : source.includes("i.redd.it") ? REDDIT_FROM : 0);
   const y1 = Math.min(lastDay(), Date.UTC(year + 1, 0, 1) / 1000);
   if (y1 - y0 < 86400) return [];
   const span = Math.min(y1 - y0, t.span * 86400);
@@ -427,13 +465,15 @@ async function querySource(source, year) {
   }
 }
 
+const activeYears = () => filter === "video" ? YEARS.filter(y => Date.UTC(y + 1, 0, 1) / 1000 > VIDEO_FROM) : YEARS;
 // the year with the fewest candidates waiting (ties broken at random)
 function pickYear() {
   const now = Date.now(), count = {};
-  for (const y of YEARS) count[y] = 0;
+  const years = activeYears();
+  for (const y of years) count[y] = 0;
   for (const c of pool) if (c.year in count) count[c.year]++;
   let best = [], min = Infinity;
-  for (const y of YEARS) {
+  for (const y of years) {
     const s = yearState[y];
     if (s.busy || now < s.until) continue;
     if (count[y] < min) { min = count[y]; best = [y]; }
@@ -445,6 +485,7 @@ function pickYear() {
 // One refill = one request: one source for one year. A slow source (busy years on i.redd.it)
 // then holds up only itself, never the others.
 function sourcesFor(year) {
+  if (filter === "video") return ["https://v.redd.it/"];
   // i.redd.it starts in 2016; plain-http imgur links had mostly disappeared by 2017
   return SOURCES.filter(s => s.includes("redd.it") ? Date.UTC(year + 1, 0, 1) / 1000 > REDDIT_FROM
                                                    : !s.startsWith("http:") || year < 2017);
@@ -487,6 +528,13 @@ async function refillPool() {
         title: post.title || "",
         nsfw: post.over_18 == null ? null : !!post.over_18,
       };
+      if (c.kind === "vreddit") {
+        const rv = (post.media && post.media.reddit_video) || (post.secure_media && post.secure_media.reddit_video);
+        if (rv && (rv.is_gif || rv.has_audio === false)) continue;   // silent clips: not what Only Video is for
+        if (rv && /^https:\/\/v\.redd\.it\//.test(rv.hls_url || "")) c.hls = rv.hls_url;
+        if (rv && /^https:\/\/v\.redd\.it\//.test(rv.fallback_url || "")) c.fb = rv.fallback_url;
+        if (/^https:\/\//.test(post.thumbnail || "")) c.thumb = post.thumbnail;
+      }
       if (allowed(c)) fresh.push(c);
     }
     for (let i = fresh.length - 1; i > 0; i--) {
@@ -546,7 +594,7 @@ function takeMixed() {
 function poolLow() {
   if (pool.length < POOL_LOW) return true;
   if (pool.length >= 150) return false;       // plenty waiting: don't keep asking just for more years
-  return new Set(pool.map(c => c.year)).size < Math.min(MIN_YEARS, YEARS.length);
+  return new Set(pool.map(c => c.year)).size < Math.min(MIN_YEARS, activeYears().length);
 }
 
 async function nextCandidate(myGen) {
@@ -559,7 +607,7 @@ async function nextCandidate(myGen) {
     if (f) { await f; continue; }             // request finished (bounded by timeout)
     // archive is failing / rate limited: don't sit idle
     // (random IDs carry no subreddit / NSFW info, so only under "All")
-    if (apiFails >= 2 && filter === "all") return randomCandidate();
+    if (apiFails >= 2 && filter === "all" && nsfwMode === "show") return randomCandidate();
     if (apiFails >= 2) lastProgress = Date.now();  // waiting on purpose, not stuck
     await sleep(Math.min(1000, Math.max(100, apiCooldownUntil - Date.now())));
   }
@@ -581,14 +629,77 @@ function makeVideo(src) {
   const v = document.createElement("video");
   v.muted = true; v.loop = true; v.playsInline = true; v.autoplay = false; v.preload = "auto";
   v.setAttribute("muted", ""); v.setAttribute("playsinline", "");
-  v.src = src;
+  if (src) v.src = src;
   return v;
 }
 function stopVideo(v) {
   if (!v) return;
+  try { if (v._hls) { v._hls.destroy(); v._hls = null; } } catch {}
   try { v.pause(); v.removeAttribute("src"); v.load(); } catch {}
 }
+
+// ----- v.redd.it: HLS playlist (video + sound). Safari plays it natively; other browsers
+// use hls.js, loaded only when Only Video is first used. Without either, the silent
+// video-only fallback file is used. -----
+let hlsLib = null;
+function getHls() {
+  if (!hlsLib) hlsLib = new Promise((resolve) => {
+    if (window.Hls) return resolve(window.Hls.isSupported() ? window.Hls : null);
+    const sc = document.createElement("script");
+    sc.src = HLS_SRC; sc.async = true; sc.crossOrigin = "anonymous";
+    sc.onload = () => resolve(window.Hls && window.Hls.isSupported() ? window.Hls : null);
+    sc.onerror = () => { hlsLib = null; resolve(null); };   // try again next time
+    document.head.append(sc);
+  });
+  return hlsLib;
+}
+const nativeHls = () => !!document.createElement("video").canPlayType("application/vnd.apple.mpegurl");
+// attach c's stream to v (hls.js must already be loaded when it is needed)
+function attachVReddit(v, c, onFatal) {
+  if (!c.silent && nativeHls()) { v.src = srcOf(c); return; }
+  const Hls = window.Hls;
+  if (!c.silent && Hls && Hls.isSupported()) {
+    const hls = new Hls({ maxBufferLength: 10, capLevelToPlayerSize: true });
+    v._hls = hls;
+    hls.on(Hls.Events.ERROR, (_, d) => {
+      if (d && d.fatal && onFatal) onFatal((d.response && d.response.code) || 0);
+    });
+    hls.attachMedia(v);
+    hls.loadSource(srcOf(c));
+    return;
+  }
+  if (c.fb) { c.silent = true; v.src = c.fb; }
+}
+async function loadVReddit(c) {
+  if (!nativeHls()) await getHls();
+  let gone = false;            // the archive host answered 403 / 404: deleted, no point in the fallback
+  const tryOnce = () => new Promise((resolve) => {
+    const v = makeVideo();
+    v.loop = false;
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true; clearTimeout(t);
+      v.onloadeddata = v.onerror = null;
+      if (!ok) stopVideo(v);
+      else { v.pause(); if (v._hls) v._hls.stopLoad(); }   // keep the first part only until shown
+      resolve(ok ? v : null);
+    };
+    const t = setTimeout(() => finish(false), ANIM_TIMEOUT);
+    v.onloadeddata = () => finish(v.videoWidth >= MIN_SIDE && v.videoHeight >= MIN_SIDE);
+    v.onerror = () => finish(false);
+    attachVReddit(v, c, (code) => { if (code >= 400) gone = true; finish(false); });
+    if (!v._hls && !v.getAttribute("src")) return finish(false);
+    v.play().catch(() => {});
+  });
+  let v = await tryOnce();
+  // the stream could not be played here (e.g. blocked): fall back to the silent file
+  if (!v && !gone && !c.silent && c.fb && !nativeHls()) { c.silent = true; v = await tryOnce(); }
+  if (!v) imgErrStreak++; else imgErrStreak = 0;
+  return v;
+}
 function loadVideo(c) {
+  if (isVReddit(c)) return loadVReddit(c);
   return new Promise((resolve) => {
     const v = makeVideo(srcOf(c));
     let done = false;
@@ -641,18 +752,22 @@ async function worker(myGen) {
   while (myGen === gen) {
     try {
       // when the archive is back, fallback images may be replaced by real Reddit ones
-      const used = pool.length ? queue.filter(q => !q.fallback).length : queue.length;
-      if (used + loadingNow >= QUEUE_MAX) { lastProgress = Date.now(); await sleep(400); continue; }
+      const full = () => {
+        const used = pool.length ? queue.filter(q => !q.fallback).length : queue.length;
+        return used + loadingNow() >= queueMax() || (filter === "video" && loadingNow() >= VIDEO_LOADING_MAX);
+      };
+      if (full()) { lastProgress = Date.now(); await sleep(400); continue; }
       if (Date.now() < imgCooldownUntil) { lastProgress = Date.now(); await sleep(500); continue; }
       const c = await nextCandidate(myGen);
       if (!c || !allowed(c)) continue;
+      if (full()) { pool.push(c); continue; }   // the setting changed while waiting: check again
       const vk = "v:" + keyOf(c);
       if (seen.has(vk)) continue;
       seen.add(vk);
       let img;
       const fg = filterGen;
-      loadingNow++;
-      try { img = await load(c); } finally { loadingNow--; }
+      loadingBy[fg] = (loadingBy[fg] || 0) + 1;
+      try { img = await load(c); } finally { if (!--loadingBy[fg]) delete loadingBy[fg]; }
       checked++;
       lastProgress = Date.now();
       if (img && (fg !== filterGen || !allowed(c))) { dropMedia(img); img = null; }  // filter changed meanwhile
@@ -661,7 +776,7 @@ async function worker(myGen) {
         c.src = srcOf(c);
         c.ref = img;            // keep the decoded image alive until it's shown
         queue.push(c);
-        if (queue.length > QUEUE_MAX) {
+        if (queue.length > queueMax()) {
           const j = queue.findIndex(q => q.fallback);
           if (j >= 0) queue.splice(j, 1);
         }
@@ -723,6 +838,17 @@ function dropMedia(m) {
   if (!m) return;
   if (m.tagName === "VIDEO") stopVideo(m); else m.src = "";
 }
+function loadVolume() {
+  try {
+    const v = JSON.parse(localStorage.getItem(VOLUME_KEY) || "{}") || {};
+    return { volume: v.volume >= 0 && v.volume <= 1 ? v.volume : 0.6, muted: v.muted === true };
+  } catch { return { volume: 0.6, muted: false }; }
+}
+let volTimer = 0;
+function saveVolume(v) {
+  clearTimeout(volTimer);
+  volTimer = setTimeout(() => { try { localStorage.setItem(VOLUME_KEY, JSON.stringify({ volume: v.volume, muted: v.muted })); } catch {} }, 300);
+}
 function hideVideo() {
   const v = $("video");
   stopVideo(v);
@@ -733,10 +859,25 @@ function show(c, fromHistory = false) {
   if (!fromHistory) { histList.push(c); stat(c.year, "shown"); }
   if (isVideo(c)) {
     // put the preloaded <video> itself on screen (a new one when coming from the history)
-    const old = $("video"), v = c.ref || makeVideo(srcOf(c));
-    if (old !== v) { stopVideo(old); v.id = "video"; v.addEventListener("click", openViewer); old.replaceWith(v); }
+    const old = $("video");
+    let v = c.ref;
+    if (!v) { v = makeVideo(isVReddit(c) ? null : srcOf(c)); if (isVReddit(c)) attachVReddit(v, c); }
+    if (old !== v) {
+      stopVideo(old); v.id = "video";
+      if (!isVReddit(c)) v.addEventListener("click", openViewer);
+      old.replaceWith(v);
+    }
     v.hidden = false;
-    v.play().catch(() => {});
+    if (isVReddit(c)) {
+      // with sound and the browser's own controls; remember the viewer's volume / mute
+      v.controls = true; v.loop = false;
+      const vol = loadVolume();
+      v.volume = vol.volume; v.muted = vol.muted;
+      v.addEventListener("volumechange", () => { if (v._autoMuted) v._autoMuted = false; else saveVolume(v); });
+      if (v._hls) v._hls.startLoad();
+      // browsers may refuse sound without a recent tap: then start muted (controls can unmute)
+      v.play().catch(() => { if (!v.muted) { v._autoMuted = true; v.muted = true; } v.play().catch(() => {}); });
+    } else v.play().catch(() => {});
     photo.hidden = true;
     photo.removeAttribute("src");
   } else {
@@ -748,8 +889,8 @@ function show(c, fromHistory = false) {
   c.ref = null;               // the element on screen holds it now
   photo.dataset.full = fullOf(c);
   loading.hidden = true;
-  const parts = [c.kind === "reddit"
-    ? A(`https://i.redd.it/${c.id}`, `i.redd.it/${c.id}`)
+  const parts = [c.kind === "reddit" ? A(`https://i.redd.it/${c.id}`, `i.redd.it/${c.id}`)
+    : isVReddit(c) ? A(`https://v.redd.it/${c.id}`, `v.redd.it/${c.id}`) + (c.silent ? " (no sound)" : "")
     : A(`https://imgur.com/${c.id}`, `imgur.com/${c.id}`)];
   if (c.date) parts.push(esc(c.date.toISOString().slice(0, 10)));
   if (c.post) parts.push(A(c.post, `r/${c.sub}`));
@@ -782,7 +923,7 @@ function next() {
 
 function onQueueChanged() {
   if (!started) {
-    if (queue.length < QUEUE_READY) return;
+    if (queue.length < readyCount()) return;
     started = true;
     btn.disabled = false;
     pendingShow = true;
@@ -797,41 +938,53 @@ function onQueueChanged() {
   }
 }
 
-// ===== filter =====
-// Hide NSFW: only posts the archive marked over_18 === false pass (fallback / unknown hidden).
-// Only NSFW: only over_18 === true. Only GIF: animated files. Meme / Anime: those subreddits.
-const allowed = (c) => {
+// ===== filter (left) + NSFW (right) =====
+// Content: Only GIF = animated files, Only Video = v.redd.it videos with sound,
+// Meme / Anime = those subreddits.
+// NSFW: Hide = only posts the archive marked over_18 === false (unknown ones hidden too);
+// only = over_18 === true.
+const contentOk = (c) => {
   switch (filter) {
-    case "sfw": return c.nsfw === false;
-    case "nsfw": return c.nsfw === true;
-    case "gif": return !!c.anim;
+    case "gif": return !!c.anim && !isVReddit(c);
+    case "video": return isVReddit(c);
     case "meme": return MEME_SET.has(String(c.sub || "").toLowerCase());
     case "anime": return ANIME_SET.has(String(c.sub || "").toLowerCase());
     default: return true;
   }
 };
-const FILTERS = ["all", "sfw", "nsfw", "gif", "meme", "anime"];
+const nsfwOk = (c) => nsfwMode === "hide" ? c.nsfw === false : nsfwMode === "only" ? c.nsfw === true : true;
+const allowed = (c) => contentOk(c) && nsfwOk(c);
+const FILTERS = ["all", "gif", "video", "meme", "anime"];
+const NSFW_MODES = ["show", "hide", "only"];
 function initFilter() {
-  const sel = $("filter");
   try {
-    const v = localStorage.getItem(FILTER_KEY);
-    if (FILTERS.includes(v)) filter = v;
-    else if (localStorage.getItem(NSFW_KEY) === "1") filter = "sfw";   // old "Hide NSFW" checkbox
-    localStorage.removeItem(NSFW_KEY);
+    const f = localStorage.getItem(FILTER_KEY), n = localStorage.getItem(NSFW_MODE_KEY);
+    if (FILTERS.includes(f)) filter = f;
+    if (NSFW_MODES.includes(n)) nsfwMode = n;
+    // older settings: the filter list had Hide NSFW / Only NSFW, before that a checkbox
+    else if (f === "sfw" || localStorage.getItem(OLD_NSFW_KEY) === "1") nsfwMode = "hide";
+    else if (f === "nsfw") nsfwMode = "only";
+    localStorage.removeItem(OLD_NSFW_KEY);
+    localStorage.setItem(FILTER_KEY, filter);
+    localStorage.setItem(NSFW_MODE_KEY, nsfwMode);
   } catch {}
-  const box = $("filterBox"), label = $("filterLabel");
+  setupDropdown("filter", "filterBox", "filterLabel", FILTERS, () => filter, (v) => { filter = v; }, "all", FILTER_KEY);
+  setupDropdown("nsfwSel", "nsfwBox", "nsfwLabel", NSFW_MODES, () => nsfwMode, (v) => { nsfwMode = v; }, "show", NSFW_MODE_KEY);
+}
+function setupDropdown(selId, boxId, labelId, values, get, set, normal, key) {
+  const sel = $(selId), box = $(boxId), label = $(labelId);
   const paint = () => {
-    sel.value = filter;
+    sel.value = get();
     label.textContent = sel.options[sel.selectedIndex].text;
-    box.classList.toggle("on", filter !== "all");
+    box.classList.toggle("on", get() !== normal);
   };
   paint();
   sel.addEventListener("change", () => {
-    if (!FILTERS.includes(sel.value) || sel.value === filter) return;
-    saveCandidates();           // keep this filter's waiting list for later
-    filter = sel.value;
+    if (!values.includes(sel.value) || sel.value === get()) return;
+    saveCandidates();           // keep the old setting's waiting list for later
+    set(sel.value);
     paint();
-    try { localStorage.setItem(FILTER_KEY, filter); } catch {}
+    try { localStorage.setItem(key, get()); } catch {}
     sel.blur();                 // so Space / Enter / → go back to "next"
     restartQueue();
   });
@@ -855,7 +1008,7 @@ function restartQueue() {
   current = null;
   started = false; waiting = true; pendingShow = false;
   btn.disabled = true;
-  showLoading(QUEUE_READY);
+  showLoading(readyCount());
   lastProgress = Date.now();
 }
 
@@ -953,7 +1106,7 @@ if (/[?&#]debug/.test(location.href)) {
 // ===== start =====
 initFilter();
 restoreCandidates();
-showLoading(QUEUE_READY);
+showLoading(readyCount());
 startWorkers();
 </script>
 </body>

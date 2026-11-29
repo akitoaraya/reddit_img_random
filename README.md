@@ -11,11 +11,16 @@
 - 一定時間探索が進まなければ、見張り役が探索を立て直す
 - 未表示の候補ID（画像そのものではない）を localStorage に保存し、再読み込み時はそこから再開
 - 操作：更新ボタン / Space / Enter / → で次へ、画像クリックで原寸表示、履歴ボタンでこれまでの画像を一覧
-- 上部バー左のドロップダウンで表示する画像を絞り込める（設定は localStorage に保存）。切り替えるたびに先読み済みの画像をすべて捨て、ローディングを挟んで探し直す。絞り込み中は imgur のランダムID探索は使わない
-  - All：すべて（NSFW も含む）
-  - Hide NSFW：アーカイブで NSFW でないと分かっている投稿だけ
-  - Only NSFW：NSFW の投稿だけ（アーカイブに `over_18=true` で問い合わせ、受け付けられなければ取得後に絞る）
-  - Only GIF：動く画像だけ（`.gif` / `.gifv` / `.mp4`）。問い合わせの大半は GIF 系サブレディット（r/gifs、r/HighQualityGifs、r/reactiongifs、r/perfectloops、r/BetterEveryLoop、r/woahdude）
-  - Only Meme：r/memes、r/dankmemes、r/me_irl、r/AdviceAnimals、r/wholesomememes
-  - Only Anime：r/awwnime、r/Animemes、r/animenocontext、r/Animewallpaper、r/AnimeART
+- 上部バーのドロップダウン2つで表示を絞り込める（組み合わせ可・設定は localStorage に保存）。切り替えるたびに先読み済みのものをすべて捨て、ローディングを挟んで探し直す。絞り込み中は imgur のランダムID探索は使わない
+  - 左（内容）
+    - All：すべて
+    - Only GIF：動く画像だけ（`.gif` / `.gifv` / `.mp4`）。問い合わせの大半は GIF 系サブレディット（r/gifs、r/HighQualityGifs、r/reactiongifs、r/perfectloops、r/BetterEveryLoop、r/woahdude）
+    - Only Video：Reddit の動画（v.redd.it、2017年〜）を音付きで再生。ブラウザ標準の操作バー付きで、音量・ミュートは次の動画にも引き継ぐ。動画は重いので先読みは4本まで（2本ずつ）、1本見つかった時点で表示。音なしと分かっている投稿（`has_audio: false` や GIF 扱いのもの）は除外
+    - Only Meme：r/memes、r/dankmemes、r/me_irl、r/AdviceAnimals、r/wholesomememes
+    - Only Anime：r/awwnime、r/Animemes、r/animenocontext、r/Animewallpaper、r/AnimeART
+  - 右（NSFW）
+    - Show NSFW：すべて
+    - Hide NSFW：アーカイブで NSFW でないと分かっている投稿だけ
+    - NSFW only：NSFW の投稿だけ（アーカイブに `over_18=true` で問い合わせ、受け付けられなければ取得後に絞る）
 - 動く画像は本体を読む：imgur の GIF は `.mp4`（`.gifv` の中身）を音なし・ループの動画として再生、i.redd.it の `.gif` はそのまま表示
+- v.redd.it の動画は HLS（映像＋音声）で再生。Safari などは標準で再生し、それ以外のブラウザでは Only Video を初めて選んだ時に [hls.js](https://github.com/video-dev/hls.js)（jsDelivr）を読み込む。どちらも使えない場合は音なしの映像ファイルで再生し、リンク欄に「(no sound)」と表示
