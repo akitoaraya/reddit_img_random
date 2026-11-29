@@ -465,7 +465,13 @@ async function queryWindow(prefix, after, before, extra = {}) {
       else if (q.subreddit && q.url) noParam.subUrl = true;
       else if (q.fields.includes("media")) noParam.media = true;
     }
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) {
+      let body = "";
+      try { body = (await res.text()).replace(/\s+/g, " ").slice(0, 80); } catch {}
+      const err = new Error(`HTTP ${res.status} ${body}`);
+      err.status = res.status;
+      throw err;
+    }
     const json = await res.json();     // body read is still covered by the abort timer
     const list = Array.isArray(json) ? json : (json && Array.isArray(json.data) ? json.data : []);
     return list;
@@ -493,6 +499,7 @@ const FIRST_YEAR = new Date(START * 1000).getUTCFullYear();
 const lastDay = () => Date.now() / 1000 - 86400;
 const YEARS = [];
 for (let y = FIRST_YEAR; y <= new Date(lastDay() * 1000).getUTCFullYear(); y++) YEARS.push(y);
+let lastApiErr = "";        // for ?debug
 let tune = {};              // "source|year" -> { n: extra prefix chars, span: days }
 try { tune = JSON.parse(localStorage.getItem(THIN_KEY) || "{}") || {}; } catch {}
 // Twitter periods learned before TW_SPAN0 existed started at a whole year (slow): start them over once
@@ -514,6 +521,8 @@ function requestExtra() {
   else if (content === "all" && media === "gif" && Math.random() < 0.75) e.subreddit = pick(GIF_SUBS);
   return e;
 }
+// Twitter ids are not thinned, so a period is the only thing that can be made smaller
+const spanMin = (source) => source.includes("twimg.com") ? 1 : SPAN_MIN;
 function tuneOf(source, year, extra = {}) {
   const tag = (extra.subreddit ? "|r/" + extra.subreddit.toLowerCase() : "") + (extra.over_18 ? "|nsfw" : "");
   const k = source + "|" + year + tag;
@@ -522,7 +531,7 @@ function tuneOf(source, year, extra = {}) {
   const base = source.includes("i.redd.it") ? 4 : 3;
   if (!(t.n >= 0 && t.n <= 6)) t.n = Math.max(0, base - (extra.subreddit ? 3 : 0) - (extra.over_18 ? 1 : 0));
   // busy i.redd.it years start with a shorter period; both adapt from there
-  if (!(t.span >= SPAN_MIN && t.span <= SPAN_MAX)) t.span = source.includes("twimg.com") ? TW_SPAN0
+  if (!(t.span >= spanMin(source) && t.span <= SPAN_MAX)) t.span = source.includes("twimg.com") ? TW_SPAN0
     : source.includes("redd.it") && year >= 2018 ? 90 : SPAN_MAX;
   return t;
 }
@@ -553,15 +562,29 @@ async function querySource(source, year) {
     if (Date.now() - t0 < 4000 && list.length < 100) t.span *= 1.2;
     return list;
   } catch (e) {
-    if (e && e.name === "AbortError") {             // too slow: shorter period + narrower prefix
-      stat(year, "slow");
+    lastApiErr = `${year} ${source.replace(/^https:\/\//, "")}: ${e && e.name === "AbortError" ? "timeout (no answer in 12s)" : (e && e.message) || e}`;
+    // Too slow: shorter period + narrower prefix. The archive itself may also give up and answer
+    // with an error (5xx / 422 / 408), sometimes without the header that lets this page read it
+    // (then fetch only says it failed): treated the same way.
+    const st = e && e.status, waited = Date.now() - t0;
+    // a quick refusal is an outage (normal back-off); an error after a long wait is a heavy query
+    if (e && (e.name === "AbortError" || ((st >= 500 || st === 422 || st === 408 || e.name === "TypeError") && waited > 2500))) e.heavy = true;
+    if ((e && e.name === "AbortError") || st >= 500 || st === 422 || st === 408 || (e && e.name === "TypeError")) {
+      stat(year, e && e.name === "AbortError" ? "slow" : "err");
       t.span /= 2.5;
       if (t.span < SPAN_MIN * 4) t.n++;
+      if (noThin) {
+        // Twitter: what is too heavy for one year is likely too heavy for the others as well
+        const tag = (extra.subreddit ? "|r/" + extra.subreddit.toLowerCase() : "") + (extra.over_18 ? "|nsfw" : "");
+        for (const [k, o] of Object.entries(tune)) {
+          if (o !== t && k.startsWith(source + "|") && k.slice(source.length + 5) === tag) o.span = Math.min(o.span, Math.max(1, Math.round(t.span)));
+        }
+      }
     } else stat(year, "err");
     throw e;
   } finally {
     t.n = Math.max(0, Math.min(6, t.n));
-    t.span = Math.round(Math.max(SPAN_MIN, Math.min(SPAN_MAX, t.span)));
+    t.span = Math.round(Math.max(spanMin(source), Math.min(SPAN_MAX, t.span)));
     try { localStorage.setItem(THIN_KEY, JSON.stringify(tune)); } catch {}
   }
 }
@@ -697,6 +720,15 @@ async function refillPool() {
       posts = await querySource(source, year);
     } catch (e) {
       const limited = Date.now() < apiCooldownUntil;
+      if (e && e.heavy && !limited && (apiFails < 2 || content !== "all")) {
+        // maybe the archive is up and only this query was too heavy: retry this year soon with the
+        // shorter period, without the long back-off. Under All only for the first failures in a row:
+        // a full outage looks the same from here, and the random-ID fallback only runs while waiting.
+        // (Other settings have no fallback; with failures they still ask one request at a time.)
+        apiFails++;
+        ys.until = Date.now() + 1500;
+        return;
+      }
       // maybe only this year is slow: pause this year (growing), keep trying the others
       ys.fails++;
       ys.until = Date.now() + Math.min(120, 3 * 2 ** ys.fails) * 1000;
@@ -1343,6 +1375,7 @@ if (/[?&#]debug/.test(location.href)) {
   document.body.append(box);
   setInterval(() => {
     const rows = [`${content} / ${media} / nsfw ${nsfwMode}   queue ${queue.length}  loading ${loadingNow()}`
+      + (lastApiErr ? "\nlast error: " + (lastApiErr.match(/.{1,56}/g) || []).join("\n  ") : "")
       + (content === "archive" ? `\narchive req ${wbStat.req} err ${wbStat.err} ${wbStat.last}  pages ${JSON.stringify(wbStat.pages)}` : ""),
       "year  req slow err   ms posts fail hit shown pool  span/n (sources in use)"];
     for (const y of YEARS) {
