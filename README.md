@@ -11,4 +11,11 @@
 - 一定時間探索が進まなければ、見張り役が探索を立て直す
 - 未表示の候補ID（画像そのものではない）を localStorage に保存し、再読み込み時はそこから再開
 - 操作：更新ボタン / Space / Enter / → で次へ、画像クリックで原寸表示、履歴ボタンでこれまでの画像を一覧
-- NSFW の投稿は既定では除外しない。上部バー右の「Hide NSFW」にチェックすると、アーカイブで NSFW でないと分かっている投稿だけを表示。切り替えるたびに先読み済みの画像をすべて捨て、ローディングを挟んで探し直す（設定は localStorage に保存。この間は imgur のランダムID探索も使わない）
+- 上部バー左のドロップダウンで表示する画像を絞り込める（設定は localStorage に保存）。切り替えるたびに先読み済みの画像をすべて捨て、ローディングを挟んで探し直す。絞り込み中は imgur のランダムID探索は使わない
+  - All：すべて（NSFW も含む）
+  - Hide NSFW：アーカイブで NSFW でないと分かっている投稿だけ
+  - Only NSFW：NSFW の投稿だけ（アーカイブに `over_18=true` で問い合わせ、受け付けられなければ取得後に絞る）
+  - Only GIF：動く画像だけ（`.gif` / `.gifv` / `.mp4`）。問い合わせの大半は GIF 系サブレディット（r/gifs、r/HighQualityGifs、r/reactiongifs、r/perfectloops、r/BetterEveryLoop、r/woahdude）
+  - Only Meme：r/memes、r/dankmemes、r/me_irl、r/AdviceAnimals、r/wholesomememes
+  - Only Anime：r/awwnime、r/Animemes、r/animenocontext、r/Animewallpaper、r/AnimeART
+- 動く画像は本体を読む：imgur の GIF は `.mp4`（`.gifv` の中身）を音なし・ループの動画として再生、i.redd.it の `.gif` はそのまま表示

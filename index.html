@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1e1e1e">
+<meta name="referrer" content="no-referrer">
 <title>Random Reddit</title>
 <style>
   * { box-sizing: border-box; }
@@ -32,13 +33,18 @@
   .bar h1 { margin: 0; font: bold 17px "Helvetica Neue", Arial, sans-serif; color: #eee; text-shadow: 0 -1px 0 #000; }
   .bar h1 span { color: #b48ae6; }
   .bar { position: relative; }
-  #nsfwToggle {
-    position: absolute; right: 10px; bottom: 0; height: 42px;
-    display: flex; align-items: center; gap: 4px; cursor: pointer; user-select: none;
-    font-size: 11px; color: #888; text-shadow: 0 -1px 0 #000; -webkit-tap-highlight-color: transparent;
+  /* filter: small and quiet, at the left of the bar. The real <select> is transparent on top
+     (16px, so iOS doesn't zoom in when it is tapped); the small label underneath shows the choice. */
+  #filterBox {
+    position: absolute; left: 8px; bottom: 10px; height: 22px; padding: 0 17px 0 7px;
+    display: flex; align-items: center; font-size: 11px; color: #999; white-space: nowrap;
+    background: #262626 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0h8L4 5z' fill='%23888'/%3E%3C/svg%3E") no-repeat right 6px center;
+    border: 1px solid #111; border-radius: 3px; box-shadow: inset 0 1px 2px rgba(0,0,0,.5), 0 1px 0 rgba(255,255,255,.08);
+    -webkit-tap-highlight-color: transparent;
   }
-  #nsfwToggle input { margin: 0; width: 12px; height: 12px; accent-color: #7c4fc9; cursor: pointer; }
-  #nsfwToggle:hover { color: #bbb; }
+  #filterBox:hover, #filterBox:focus-within { color: #ccc; }
+  #filterBox.on { color: #c9a8f0; }
+  #filter { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; cursor: pointer; border: 0; margin: 0; }
 
   /* ---- card ---- */
   .wrap { min-height: 0; padding: 16px 16px calc(18px + env(safe-area-inset-bottom)); display: flex; justify-content: center; }
@@ -51,8 +57,8 @@
     background: #f4f4f4; box-shadow: inset 0 1px 3px rgba(0,0,0,.12); overflow: hidden;
     display: flex; align-items: center; justify-content: center;
   }
-  #photo { width: 100%; height: 100%; object-fit: contain; display: block; cursor: zoom-in; }
-  #photo[hidden] { display: none; }
+  #photo, #video { width: 100%; height: 100%; object-fit: contain; display: block; cursor: zoom-in; }
+  #photo[hidden], #video[hidden] { display: none; }
   #link {
     height: 22px; padding: 0 12px; font-size: 12px; color: #999; text-align: center;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -138,15 +144,27 @@
 
   #viewer { position: fixed; inset: 0; background: rgba(0,0,0,.92); display: none; align-items: center; justify-content: center; z-index: 10; cursor: zoom-out; }
   #viewer.open { display: flex; }
-  #viewer img { max-width: 98vw; max-height: 96vh; }
+  #viewer img, #viewer video { max-width: 98vw; max-height: 96vh; }
+  #viewer [hidden] { display: none; }
 </style>
 </head>
 <body>
-<div class="bar"><h1>Random <span>Reddit</span></h1><label id="nsfwToggle"><input type="checkbox" id="hideNsfw">Hide NSFW</label></div>
+<div class="bar">
+  <label id="filterBox"><span id="filterLabel">All</span><select id="filter" aria-label="Filter">
+    <option value="all">All</option>
+    <option value="sfw">Hide NSFW</option>
+    <option value="nsfw">Only NSFW</option>
+    <option value="gif">Only GIF</option>
+    <option value="meme">Only Meme</option>
+    <option value="anime">Only Anime</option>
+  </select></label>
+  <h1>Random <span>Reddit</span></h1>
+</div>
 
 <div class="wrap"><div class="card">
   <div id="stage">
     <img id="photo" alt="" referrerpolicy="no-referrer" hidden>
+    <video id="video" muted loop playsinline hidden></video>
     <div id="loading">
       <div class="spinner"></div>
       <span id="loadingText">ローディング中……</span>
@@ -170,7 +188,7 @@
   <div id="histGrid"></div>
 </aside>
 
-<div id="viewer"><img alt="" referrerpolicy="no-referrer"></div>
+<div id="viewer"><img alt="" referrerpolicy="no-referrer"><video muted loop playsinline hidden></video></div>
 
 <script>
 // ===== settings =====
@@ -189,12 +207,22 @@ const MAX_REFILLS = 3;      // archive requests in parallel (only while the arch
 const WORKERS = 6;
 const API_TIMEOUT = 12000;  // never wait forever for the archive
 const IMG_TIMEOUT = 10000;
+const ANIM_TIMEOUT = 20000; // GIFs / videos are bigger
 const DECODE_MAX = 3000;
 const STALL_MS = 30000;     // watchdog: rebuild the search if nothing happens for this long
 const MIN_SIDE = 50;        // smaller than this = placeholder / broken
-const STORE_KEY = "randomReddit.candidates.v3";
+const STORE_BASE = "randomReddit.candidates.v3";   // + ".<filter>" except for "All"
+const storeKey = () => filter === "all" ? STORE_BASE : STORE_BASE + "." + filter;
 try { ["randomReddit.candidates.v1", "randomReddit.candidates.v2", "randomReddit.thin.v2"].forEach(k => localStorage.removeItem(k)); } catch {} // older lists were biased to a few years
-const NSFW_KEY = "randomReddit.hideNsfw";
+const NSFW_KEY = "randomReddit.hideNsfw";   // old checkbox (migrated to the filter)
+const FILTER_KEY = "randomReddit.filter";
+// subreddit-based filters (the archive is asked for these subreddits only)
+const MEME_SUBS = ["memes", "dankmemes", "me_irl", "AdviceAnimals", "wholesomememes"];
+const ANIME_SUBS = ["awwnime", "Animemes", "animenocontext", "Animewallpaper", "AnimeART"];
+// for "Only GIF", most requests go to GIF subreddits (GIFs are rare elsewhere)
+const GIF_SUBS = ["gifs", "HighQualityGifs", "reactiongifs", "perfectloops", "BetterEveryLoop", "woahdude"];
+const lowerSet = (a) => new Set(a.map(x => x.toLowerCase()));
+const MEME_SET = lowerSet(MEME_SUBS), ANIME_SET = lowerSet(ANIME_SUBS);
 const CHARS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 
 const $ = (id) => document.getElementById(id);
@@ -212,21 +240,26 @@ let imgErrStreak = 0, imgCooldownUntil = 0;
 let waiting = false, started = false, pendingShow = false;
 let checked = 0, checkedAtStage = 0, need = QUEUE_READY, haveAtStage = 0;
 let gen = 0, lastProgress = Date.now(), loadingNow = 0;
-let filterGen = 0;          // bumped on every NSFW toggle: anything loaded before it is discarded
+let filterGen = 0;          // bumped on every filter change: anything loaded before it is discarded
+let filter = "all";         // all | sfw | nsfw | gif | meme | anime
 const seen = new Set();
 
-// candidate: { kind: "imgur" | "reddit", id, date, sub, post, title }
+// candidate: { kind: "imgur" | "reddit", id, anim, date, sub, post, title, nsfw }
 //   imgur:  id = imgur image id          → https://i.imgur.com/{id}h.jpg
-//   reddit: id = file name on i.redd.it   → https://i.redd.it/{id}
+//           animated (gif / gifv / mp4)  → https://i.imgur.com/{id}.mp4 (played as a video)
+//   reddit: id = file name on i.redd.it   → https://i.redd.it/{id} (a .gif animates as is)
 const keyOf = (c) => c.kind + ":" + c.id;
-const srcOf = (c) => c.kind === "reddit" ? `https://i.redd.it/${c.id}` : `https://i.imgur.com/${c.id}h.jpg`;
-const fullOf = (c) => c.kind === "reddit" ? `https://i.redd.it/${c.id}` : `https://i.imgur.com/${c.id}.jpg`;
+const isVideo = (c) => c.kind === "imgur" && c.anim;
+const srcOf = (c) => c.kind === "reddit" ? `https://i.redd.it/${c.id}`
+  : isVideo(c) ? `https://i.imgur.com/${c.id}.mp4` : `https://i.imgur.com/${c.id}h.jpg`;
+const fullOf = (c) => c.kind === "reddit" ? `https://i.redd.it/${c.id}`
+  : isVideo(c) ? `https://i.imgur.com/${c.id}.mp4` : `https://i.imgur.com/${c.id}.jpg`;
 const thumbOf = (c) => c.kind === "reddit" ? `https://i.redd.it/${c.id}` : `https://i.imgur.com/${c.id}b.jpg`;
 
 // ===== persistence: keep unshown candidate IDs (not images) across reloads =====
 function saveCandidates() {
   try {
-    const strip = (c) => ({ kind: c.kind, id: c.id, date: c.date ? +c.date : null, sub: c.sub, post: c.post, title: c.title, nsfw: c.nsfw });
+    const strip = (c) => ({ kind: c.kind, id: c.id, anim: !!c.anim, date: c.date ? +c.date : null, sub: c.sub, post: c.post, title: c.title, nsfw: c.nsfw });
     // pool is grouped by moment: shuffle it so the restored list is already well mixed
     const rest = pool.filter(c => !c.restored);
     for (let i = rest.length - 1; i > 0; i--) {
@@ -234,16 +267,16 @@ function saveCandidates() {
       [rest[i], rest[j]] = [rest[j], rest[i]];
     }
     const keep = [...queue, ...pool.filter(c => c.restored).reverse(), ...rest].slice(0, 300)
-      .filter(c => !c.fallback).map(strip);
-    localStorage.setItem(STORE_KEY, JSON.stringify(keep));
+      .filter(c => !c.fallback && allowed(c)).map(strip);
+    localStorage.setItem(storeKey(), JSON.stringify(keep));
   } catch {}
 }
 function restoreCandidates() {
   try {
-    const list = JSON.parse(localStorage.getItem(STORE_KEY) || "[]");
+    const list = JSON.parse(localStorage.getItem(storeKey()) || "[]");
     for (const c of list) {
       if (!c || !c.id || (c.kind !== "imgur" && c.kind !== "reddit")) continue;
-      if (seen.has(keyOf(c))) continue;
+      if (seen.has(keyOf(c)) || seen.has("v:" + keyOf(c)) || !allowed(c)) continue;
       seen.add(keyOf(c));
       const date = c.date ? new Date(c.date) : null;
       pool.push({ ...c, date, year: date ? date.getUTCFullYear() : -1, restored: true });
@@ -257,17 +290,17 @@ document.addEventListener("visibilitychange", () => {
 });
 
 // ===== archive (Arctic Shift) =====
-const IMGUR_RE = /^https?:\/\/i\.imgur\.com\/([A-Za-z0-9]{5,8})\.(?:jpe?g|png|gifv?|mp4|webp)(?:[?#].*)?$/i;
+const IMGUR_RE = /^https?:\/\/i\.imgur\.com\/([A-Za-z0-9]{5,8})\.(jpe?g|png|gifv?|mp4|webp)(?:[?#].*)?$/i;
 const REDDIT_RE = /^https?:\/\/i\.redd\.it\/([A-Za-z0-9_-]+\.(?:jpe?g|png|gif|webp))(?:[?#].*)?$/i;
 function parseUrl(url) {
   let m = IMGUR_RE.exec(url || "");
   if (m) {
     let id = m[1];
     if (id.length === 6 || id.length === 8) id = id.slice(0, -1); // strip size suffix
-    return { kind: "imgur", id };
+    return { kind: "imgur", id, anim: /^(gifv?|mp4)$/i.test(m[2]) };
   }
   m = REDDIT_RE.exec(url || "");
-  if (m) return { kind: "reddit", id: m[1] };
+  if (m) return { kind: "reddit", id: m[1], anim: /\.gif$/i.test(m[1]) };
   return null;
 }
 
@@ -280,11 +313,15 @@ function resetSeconds(h) {
   return Math.min(120, Math.max(1, v));
 }
 
-async function queryWindow(prefix, after, before) {
-  const p = new URLSearchParams({
-    url: prefix, after: String(after), before: String(before),
-    limit: "100", fields: "id,url,created_utc,subreddit,title,over_18",
-  });
+// The archive may not accept every parameter combination (unverified). If it answers 400,
+// stop using that parameter and filter on this side instead.
+const noParam = {};
+async function queryWindow(prefix, after, before, extra = {}) {
+  const q = { after: String(after), before: String(before), limit: "100", fields: "id,url,created_utc,subreddit,title,over_18" };
+  if (!(extra.subreddit && noParam.subUrl)) q.url = prefix;
+  if (extra.subreddit) q.subreddit = extra.subreddit;
+  if (extra.over_18 != null && !noParam.over18) q.over_18 = String(extra.over_18);
+  const p = new URLSearchParams(q);
   const ctrl = new AbortController();
   inflight.add(ctrl);
   const t = setTimeout(() => ctrl.abort(), API_TIMEOUT);
@@ -294,6 +331,10 @@ async function queryWindow(prefix, after, before) {
       const wait = resetSeconds(res.headers.get("X-RateLimit-Reset"));
       apiCooldownUntil = Math.max(apiCooldownUntil, Date.now() + wait * 1000);
       throw new Error("rate limited");
+    }
+    if (res.status === 400) {
+      if (q.over_18) noParam.over18 = true;
+      else if (q.subreddit && q.url) noParam.subUrl = true;
     }
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const json = await res.json();     // body read is still covered by the abort timer
@@ -334,16 +375,28 @@ function randChars(n, alphabet) {
   for (let i = 0; i < n; i++) r += alphabet[Math.floor(Math.random() * alphabet.length)];
   return r;
 }
-function tuneOf(source, year) {
-  const k = source + "|" + year;
+// what to ask the archive for under the current filter
+function requestExtra() {
+  const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  if (filter === "nsfw") return { over_18: true };
+  if (filter === "meme") return { subreddit: pick(MEME_SUBS) };
+  if (filter === "anime") return { subreddit: pick(ANIME_SUBS) };
+  if (filter === "gif" && Math.random() < 0.75) return { subreddit: pick(GIF_SUBS) };
+  return {};
+}
+function tuneOf(source, year, extra = {}) {
+  const tag = extra.subreddit ? "|r/" + extra.subreddit.toLowerCase() : extra.over_18 ? "|nsfw" : "";
+  const k = source + "|" + year + tag;
   const t = tune[k] || (tune[k] = {});
-  if (!(t.n >= 0 && t.n <= 6)) t.n = source.includes("redd.it") ? 4 : 3;
+  // one subreddit (or NSFW only) is far smaller than everything: start with less thinning
+  if (!(t.n >= 0 && t.n <= 6)) t.n = Math.max(0, (source.includes("redd.it") ? 4 : 3) - (extra.subreddit ? 3 : extra.over_18 ? 1 : 0));
   // busy i.redd.it years start with a shorter period; both adapt from there
   if (!(t.span >= SPAN_MIN && t.span <= SPAN_MAX)) t.span = source.includes("redd.it") && year >= 2018 ? 90 : SPAN_MAX;
   return t;
 }
 async function querySource(source, year) {
-  const t = tuneOf(source, year);
+  const extra = requestExtra();
+  const t = tuneOf(source, year, extra);
   const y0 = Math.max(START, Date.UTC(year, 0, 1) / 1000, source.includes("redd.it") ? REDDIT_FROM : 0);
   const y1 = Math.min(lastDay(), Date.UTC(year + 1, 0, 1) / 1000);
   if (y1 - y0 < 86400) return [];
@@ -353,7 +406,7 @@ async function querySource(source, year) {
   const t0 = Date.now();
   stat(year, "req");
   try {
-    const list = await queryWindow(source + randChars(t.n, alphabet), after, Math.floor(after + span));
+    const list = await queryWindow(source + randChars(t.n, alphabet), after, Math.floor(after + span), extra);
     // a full page means the results stopped early in the period: thin more next time
     if (list.length >= 100) t.n++;
     else if (list.length < 30 && t.span >= SPAN_MAX) t.n--;
@@ -397,6 +450,7 @@ function sourcesFor(year) {
                                                    : !s.startsWith("http:") || year < 2017);
 }
 async function refillPool() {
+  const fg = filterGen;
   const year = pickYear();
   if (year == null) { await sleep(300); return; }
   const ys = yearState[year];
@@ -425,14 +479,15 @@ async function refillPool() {
       const ref = parseUrl(post.url);
       if (!ref || seen.has(keyOf(ref))) continue;
       const date = post.created_utc ? new Date(post.created_utc * 1000) : null;
-      fresh.push({
+      const c = {
         ...ref, date,
         year: date ? date.getUTCFullYear() : year,
         sub: post.subreddit || "",
         post: post.id ? `https://redd.it/${post.id}` : null,
         title: post.title || "",
-        nsfw: !!post.over_18,
-      });
+        nsfw: post.over_18 == null ? null : !!post.over_18,
+      };
+      if (allowed(c)) fresh.push(c);
     }
     for (let i = fresh.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -441,6 +496,7 @@ async function refillPool() {
     const dup = new Set();
     fresh = fresh.filter(c => !dup.has(keyOf(c)) && dup.add(keyOf(c))).slice(0, PER_REFILL);
     for (const c of fresh) { seen.add(keyOf(c)); stat(c.year, "posts"); }
+    if (fg !== filterGen) return;   // filter changed meanwhile
     pool.push(...fresh);
     if (fresh.length) ys.fails = 0;
     else ys.until = Date.now() + Math.min(60, 2 * 2 ** ++ys.fails) * 1000;  // nothing usable here right now
@@ -449,8 +505,10 @@ async function refillPool() {
   }
 }
 
+let refillGen = 0;
 function kickRefill() {
   const busy = [...refills].pop() || null;
+  if (refillGen !== filterGen) { refills.clear(); refillGen = filterGen; }
   const limit = apiFails >= 2 ? 1 : MAX_REFILLS;   // archive seems down: one request at a time
   if (refills.size >= limit || Date.now() < apiCooldownUntil) return busy;
   const f = refillPool().catch(() => {}).finally(() => refills.delete(f));
@@ -500,7 +558,8 @@ async function nextCandidate(myGen) {
     const f = kickRefill();
     if (f) { await f; continue; }             // request finished (bounded by timeout)
     // archive is failing / rate limited: don't sit idle
-    if (apiFails >= 2 && !hideNsfw) return randomCandidate();
+    // (random IDs carry no subreddit / NSFW info, so only under "All")
+    if (apiFails >= 2 && filter === "all") return randomCandidate();
     if (apiFails >= 2) lastProgress = Date.now();  // waiting on purpose, not stuck
     await sleep(Math.min(1000, Math.max(100, apiCooldownUntil - Date.now())));
   }
@@ -516,7 +575,40 @@ async function nextCandidate(myGen) {
 function isRedditPlaceholder(w, h) {
   return w <= 520 && Math.abs(w / h - 130 / 60) < 0.02;
 }
+// animated imgur posts: their .mp4 (what .gifv plays), checked + preloaded as a muted video.
+// A removed one answers with removed.png, which a <video> rejects.
+function makeVideo(src) {
+  const v = document.createElement("video");
+  v.muted = true; v.loop = true; v.playsInline = true; v.autoplay = false; v.preload = "auto";
+  v.setAttribute("muted", ""); v.setAttribute("playsinline", "");
+  v.src = src;
+  return v;
+}
+function stopVideo(v) {
+  if (!v) return;
+  try { v.pause(); v.removeAttribute("src"); v.load(); } catch {}
+}
+function loadVideo(c) {
+  return new Promise((resolve) => {
+    const v = makeVideo(srcOf(c));
+    let done = false;
+    const finish = (ok) => {
+      if (done) return;
+      done = true; clearTimeout(t);
+      v.onloadeddata = v.onerror = null;
+      if (!ok) { stopVideo(v); imgErrStreak++; }
+      else { imgErrStreak = 0; v.pause(); }
+      resolve(ok ? v : null);
+    };
+    const t = setTimeout(() => finish(false), ANIM_TIMEOUT);
+    v.onloadeddata = () => finish(v.videoWidth >= MIN_SIDE && v.videoHeight >= MIN_SIDE);
+    v.onerror = () => finish(false);
+    // some mobile browsers only fetch a video once it is asked to play (muted is allowed)
+    v.play().catch(() => {});
+  });
+}
 function load(c) {
+  if (isVideo(c)) return loadVideo(c);
   return new Promise((resolve) => {
     const img = new Image();
     img.referrerPolicy = "no-referrer";
@@ -527,7 +619,7 @@ function load(c) {
       if (!v) img.onload = img.onerror = null;
       resolve(v);
     };
-    const t = setTimeout(() => { img.src = ""; finish(null); }, IMG_TIMEOUT);
+    const t = setTimeout(() => { img.src = ""; finish(null); }, c.anim ? ANIM_TIMEOUT : IMG_TIMEOUT);
     img.onload = () => {
       imgErrStreak = 0;
       const w = img.naturalWidth, h = img.naturalHeight;
@@ -563,10 +655,10 @@ async function worker(myGen) {
       try { img = await load(c); } finally { loadingNow--; }
       checked++;
       lastProgress = Date.now();
-      if (img && (fg !== filterGen || !allowed(c))) { img.src = ""; img = null; }  // toggled meanwhile
+      if (img && (fg !== filterGen || !allowed(c))) { dropMedia(img); img = null; }  // filter changed meanwhile
       if (img) {
         stat(c.year, "hit");
-        c.src = img.src;
+        c.src = srcOf(c);
         c.ref = img;            // keep the decoded image alive until it's shown
         queue.push(c);
         if (queue.length > QUEUE_MAX) {
@@ -627,14 +719,34 @@ const A = (href, text) => `<a href="${esc(href)}" target="_blank" rel="noopener 
 const histList = [];        // newest last
 let current = null;
 
+function dropMedia(m) {
+  if (!m) return;
+  if (m.tagName === "VIDEO") stopVideo(m); else m.src = "";
+}
+function hideVideo() {
+  const v = $("video");
+  stopVideo(v);
+  v.hidden = true;
+}
 function show(c, fromHistory = false) {
   current = c;
   if (!fromHistory) { histList.push(c); stat(c.year, "shown"); }
-  photo.src = c.src || srcOf(c);
-  c.ref = null;               // the <img> on screen holds it now
-  photo.alt = c.title || c.id;
+  if (isVideo(c)) {
+    // put the preloaded <video> itself on screen (a new one when coming from the history)
+    const old = $("video"), v = c.ref || makeVideo(srcOf(c));
+    if (old !== v) { stopVideo(old); v.id = "video"; v.addEventListener("click", openViewer); old.replaceWith(v); }
+    v.hidden = false;
+    v.play().catch(() => {});
+    photo.hidden = true;
+    photo.removeAttribute("src");
+  } else {
+    hideVideo();
+    photo.src = c.src || srcOf(c);
+    photo.alt = c.title || c.id;
+    photo.hidden = false;
+  }
+  c.ref = null;               // the element on screen holds it now
   photo.dataset.full = fullOf(c);
-  photo.hidden = false;
   loading.hidden = true;
   const parts = [c.kind === "reddit"
     ? A(`https://i.redd.it/${c.id}`, `i.redd.it/${c.id}`)
@@ -647,6 +759,7 @@ function show(c, fromHistory = false) {
 function showLoading(n) {
   need = n; haveAtStage = 0; checkedAtStage = checked;
   photo.hidden = true;
+  hideVideo();
   loading.hidden = false;
   linkBox.innerHTML = "&nbsp;";
   $("gaugeFill").style.width = "0%";
@@ -684,18 +797,42 @@ function onQueueChanged() {
   }
 }
 
-// ===== NSFW filter =====
-// only posts the archive marked over_18 === false pass; fallback / unknown ones are hidden too
-let hideNsfw = false;
-const allowed = (c) => !hideNsfw || c.nsfw === false;
-function initNsfw() {
-  const box = $("hideNsfw");
-  try { hideNsfw = localStorage.getItem(NSFW_KEY) === "1"; } catch {}
-  box.checked = hideNsfw;
-  box.addEventListener("change", () => {
-    hideNsfw = box.checked;
-    try { localStorage.setItem(NSFW_KEY, hideNsfw ? "1" : "0"); } catch {}
-    box.blur();                 // so Space / Enter go back to "next"
+// ===== filter =====
+// Hide NSFW: only posts the archive marked over_18 === false pass (fallback / unknown hidden).
+// Only NSFW: only over_18 === true. Only GIF: animated files. Meme / Anime: those subreddits.
+const allowed = (c) => {
+  switch (filter) {
+    case "sfw": return c.nsfw === false;
+    case "nsfw": return c.nsfw === true;
+    case "gif": return !!c.anim;
+    case "meme": return MEME_SET.has(String(c.sub || "").toLowerCase());
+    case "anime": return ANIME_SET.has(String(c.sub || "").toLowerCase());
+    default: return true;
+  }
+};
+const FILTERS = ["all", "sfw", "nsfw", "gif", "meme", "anime"];
+function initFilter() {
+  const sel = $("filter");
+  try {
+    const v = localStorage.getItem(FILTER_KEY);
+    if (FILTERS.includes(v)) filter = v;
+    else if (localStorage.getItem(NSFW_KEY) === "1") filter = "sfw";   // old "Hide NSFW" checkbox
+    localStorage.removeItem(NSFW_KEY);
+  } catch {}
+  const box = $("filterBox"), label = $("filterLabel");
+  const paint = () => {
+    sel.value = filter;
+    label.textContent = sel.options[sel.selectedIndex].text;
+    box.classList.toggle("on", filter !== "all");
+  };
+  paint();
+  sel.addEventListener("change", () => {
+    if (!FILTERS.includes(sel.value) || sel.value === filter) return;
+    saveCandidates();           // keep this filter's waiting list for later
+    filter = sel.value;
+    paint();
+    try { localStorage.setItem(FILTER_KEY, filter); } catch {}
+    sel.blur();                 // so Space / Enter / → go back to "next"
     restartQueue();
   });
 }
@@ -703,12 +840,18 @@ function initNsfw() {
 // loading screen, and start over with candidates that match the new setting.
 function restartQueue() {
   filterGen++;
-  for (const c of queue) { if (c.ref) c.ref.src = ""; c.ref = null; }
+  for (const c of queue) { dropMedia(c.ref); c.ref = null; }
   queue.length = 0;
-  if (hideNsfw) pool = pool.filter(allowed);
+  // start from this filter's own saved list; unchecked candidates may come back later
+  for (const c of pool) seen.delete(keyOf(c));
+  pool = [];
+  restoreCandidates();
+  for (const y of YEARS) { yearState[y].fails = 0; yearState[y].until = 0; }
+  apiFails = 0; apiCooldownUntil = Math.min(apiCooldownUntil, Date.now() + 5000);
   $("viewer").classList.remove("open");
-  $("viewer").querySelector("img").removeAttribute("src");
+  closeViewer();
   photo.removeAttribute("src");
+  hideVideo();
   current = null;
   started = false; waiting = true; pendingShow = false;
   btn.disabled = true;
@@ -756,8 +899,9 @@ backdrop.addEventListener("click", closeHistory);
 
 btn.addEventListener("click", next);
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") { $("viewer").classList.remove("open"); closeHistory(); return; }
+  if (e.key === "Escape") { closeViewer(); closeHistory(); return; }
   if (drawer.classList.contains("open")) return;
+  if (e.target instanceof HTMLSelectElement) return;   // the filter list handles its own keys
   if ((e.target instanceof HTMLButtonElement || e.target instanceof HTMLInputElement) && (e.key === " " || e.key === "Enter")) {
     // native button activation handles it; just block auto-repeat while held
     if (e.repeat) e.preventDefault();
@@ -768,12 +912,27 @@ document.addEventListener("keydown", (e) => {
     if (!e.repeat) next();
   }
 });
-photo.addEventListener("click", () => {
-  const v = $("viewer");
-  v.querySelector("img").src = photo.dataset.full;
+function openViewer() {
+  if (!current) return;
+  const v = $("viewer"), img = v.querySelector("img"), vid = v.querySelector("video");
+  if (isVideo(current)) {
+    img.hidden = true; img.removeAttribute("src");
+    vid.hidden = false; vid.src = fullOf(current); vid.play().catch(() => {});
+  } else {
+    stopVideo(vid); vid.hidden = true;
+    img.hidden = false; img.src = fullOf(current);
+  }
   v.classList.add("open");
-});
-$("viewer").addEventListener("click", () => $("viewer").classList.remove("open"));
+}
+function closeViewer() {
+  const v = $("viewer");
+  v.classList.remove("open");
+  v.querySelector("img").removeAttribute("src");
+  stopVideo(v.querySelector("video"));
+}
+photo.addEventListener("click", openViewer);
+$("video").addEventListener("click", openViewer);
+$("viewer").addEventListener("click", closeViewer);
 
 // ===== ?debug: per-year counters, to see what the archive actually returns =====
 if (/[?&#]debug/.test(location.href)) {
@@ -792,8 +951,8 @@ if (/[?&#]debug/.test(location.href)) {
 }
 
 // ===== start =====
+initFilter();
 restoreCandidates();
-initNsfw();
 showLoading(QUEUE_READY);
 startWorkers();
 </script>
