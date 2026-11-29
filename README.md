@@ -20,8 +20,7 @@
     - Dog：r/dogpictures、r/rarepuppers、r/puppies、r/corgi、r/goldenretrievers、r/dogswithjobs、r/shiba、r/lookatmydog
     - Cat：r/cats、r/catpictures、r/IllegallySmolCats、r/blackcats、r/catloaf、r/Catswithjobs、r/kittens、r/MEOW_IRL
     - Animal：Dog と Cat のすべてに加えて r/aww、r/Eyebleach、r/AnimalsBeingDerps、r/AnimalsBeingBros、r/AnimalsBeingJerks、r/birbs、r/Rabbits、r/foxes、r/Otters、r/sloths、r/redpandas、r/hamsters、r/Superbowl、r/zoomies、r/awwducational
-    - Twitter：Reddit に直接リンクで投稿された Twitter のメディア。画像（`pbs.twimg.com/media/…`）、GIF（`video.twimg.com/tweet_video/…`、2014年6月〜）、動画（`video.twimg.com/ext_tw_video/…`・`amplify_video/…` の mp4、2015年〜）。Twitter のIDは時刻順でランダムではないため、ファイル名での絞り込みはせず、期間の長さだけを自動調整する（最初は30日から）
-    - Archive β（実験中）：Internet Archive（Wayback Machine）が保存した Twitter のメディアの URL 一覧（CDX API、`pbs.twimg.com/media/`・`video.twimg.com/tweet_video/`・`ext_tw_video/`・`amplify_video/` の前方一致）から、ランダムなページを1つ取ってきて選ぶ。一覧は URL 順（Twitter では投稿時刻順）なので、ランダムなページ＝ランダムな時期。まず Twitter 上の本物を読み、消えていれば Archive の保存コピー（`web.archive.org/web/{日時}id_/{URL}`）を使う（リンク欄に「archive copy」）。Archive への問い合わせは同時に1件だけ。日付は動画なら ID から求めた投稿日、それ以外は Archive の保存日。NSFW の情報がないので、NSFW が Show の時だけ動く。接続できない時はローディング画面に理由を表示
+    - Twitter：Reddit に直接リンクで投稿された Twitter のメディア。画像（`pbs.twimg.com/media/…`）、GIF（`video.twimg.com/tweet_video/…`、2014年6月〜）、動画（`video.twimg.com/ext_tw_video/…`・`amplify_video/…` の mp4、2015年〜）。Twitter の ID は先頭が時刻を表しランダムではないうえ、`https://pbs.twimg.com/media/` だけの前方一致はアーカイブ側で1日分でも時間切れになる（HTTP 422 "Timeout"）。そこで期間は区切らず、「前方一致 + ID の先頭数文字」（画像・GIF は英字1文字 + 数文字、動画は先頭1〜2桁 + 数桁）で問い合わせ、先頭の文字で時期を選ぶ。どの先頭文字がどの年に当たるかは結果から覚え（`?debug` の右端の列）、足す文字数は結果の多さと時間切れから調整する。1件見つかった時点で表示
   - Image / Video（種類）
     - Image + GIF：静止画と GIF（初期設定。音付き動画は含めない）
     - Image：静止画だけ
