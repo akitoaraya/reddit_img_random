@@ -220,7 +220,6 @@
       <label class="chip"><input type="radio" name="content" value="cat"><span>Cat</span></label>
       <label class="chip"><input type="radio" name="content" value="animal"><span>Animal</span></label>
       <label class="chip"><input type="radio" name="content" value="twitter"><span>Twitter</span></label>
-      <label class="chip"><input type="radio" name="content" value="archive"><span>Archive β</span></label>
     </div></fieldset>
     <fieldset class="group"><legend>Image / Video</legend><div class="chips two">
       <label class="chip"><input type="radio" name="media" value="mix"><span>Image + GIF</span></label>
@@ -234,7 +233,7 @@
       <label class="chip"><input type="radio" name="nsfw" value="only"><span>Only</span></label>
     </div></fieldset>
     <button id="resetBtn" type="button" class="btn grey">元に戻す</button>
-    <p class="menu-note">GIF は音なしのループ、Video は音ありの動画です。<br>Archive β（実験中）：Internet Archive が保存した Twitter の画像・GIF・動画から選びます。NSFW は Show の時だけ使えます。<br>メニューを閉じると、選んだ内容で読み込み直します。</p>
+    <p class="menu-note">GIF は音なしのループ、Video は音ありの動画です。<br>メニューを閉じると、選んだ内容で読み込み直します。</p>
   </form>
 </aside>
 
@@ -251,25 +250,24 @@ const QUEUE_MAX = 15;       // keep this many images preloaded in the background
 // videos with sound (Video) are heavy: preload only a few, a couple at a time, and start with one
 const VIDEO_QUEUE_MAX = 4;
 const videoFilter = () => media === "video";
-const videoLoadingMax = () => content === "twitter" || content === "archive" ? 3 : 2;   // Twitter's mp4s fail / load fast
+const videoLoadingMax = () => content === "twitter" ? 3 : 2;   // Twitter's mp4s fail / load fast
 const queueMax = () => videoFilter() ? VIDEO_QUEUE_MAX : QUEUE_MAX;
 // show the first one as soon as it is found when the source is sparse (video, Twitter)
-const readyCount = () => videoFilter() || content === "twitter" || content === "archive" ? 1 : QUEUE_READY;
+const readyCount = () => videoFilter() || content === "twitter" ? 1 : QUEUE_READY;
 // Twitter: images / GIFs / videos that were posted to Reddit as direct links
 const TW_IMG = "https://pbs.twimg.com/media/";
 const TW_GIF = "https://video.twimg.com/tweet_video/";     // Twitter "GIFs" (silent looping mp4)
 const TW_VIDS = ["https://video.twimg.com/ext_tw_video/", "https://video.twimg.com/amplify_video/"];
 const TW_VIDEO_FROM = Date.UTC(2015, 0, 1) / 1000;
 const TW_GIF_FROM = Date.UTC(2014, 5, 1) / 1000;
- // Archive β (experiment): Twitter media URLs that the Internet Archive saved, listed by its CDX API.
-// The list is sorted by URL (= by id = by time for Twitter), so a random page = a random moment.
-const WB_CDX = "https://web.archive.org/cdx/search/cdx";
-const WB_PAGES_KEY = "randomReddit.wbPages";       // number of pages per prefix (re-asked once a day)
-const WB_TIMEOUT = 25000;   // one page is a few hundred KB
-const WB_PER_PAGE = 100;    // use at most this many URLs from one page
-const strip = (u) => u.replace(/^https?:\/\//, "");
-const TW_SPAN0 = 30;        // first period (days) asked for Twitter sources: the id is not random, so
-                            // there is no thinning; long periods made the archive time out (slow start)
+// Twitter ids are not random: they start with the time. A search for the bare prefix
+// ("pbs.twimg.com/media/") times out at the archive even for one day (HTTP 422 "Timeout"), while
+// searches for a longer URL start (as with i.redd.it) are cheap. So Twitter is searched by
+// "prefix + the first characters of the id" over all dates: the first characters pick a moment.
+// Which first characters belong to which year is learned from the answers.
+const TW_LEADS_KEY = [..."ABCDEFGH"];                                          // media keys (images, GIFs)
+const TW_LEADS_NUM = ["6", "7", "8", "9", "10", "11", "12", "13", "14", "15", "16", "17", "18", "19"];  // video ids
+const TW_KEY_ALPHA = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 const VIDEO_FROM = Date.UTC(2017, 5, 1) / 1000;   // Reddit-hosted video (v.redd.it) starts mid-2017
 const HLS_SRC = "https://cdn.jsdelivr.net/npm/hls.js@1.5.20/dist/hls.min.js";
 const POOL_LOW = 60;        // fetch more when fewer candidates than this remain
@@ -288,7 +286,7 @@ const MIN_SIDE = 50;        // smaller than this = placeholder / broken
 const STORE_BASE = "randomReddit.candidates.v3";   // + ".<content>.<media>.<nsfw>" except for the defaults
 const isDefault = () => content === "all" && media === "mix" && nsfwMode === "show";
 const storeKey = () => isDefault() ? STORE_BASE : `${STORE_BASE}.${content}.${media}.${nsfwMode}`;
-try { ["randomReddit.candidates.v1", "randomReddit.candidates.v2", "randomReddit.thin.v2"].forEach(k => localStorage.removeItem(k)); } catch {} // older lists were biased to a few years
+try { ["randomReddit.wbPages", "randomReddit.candidates.v1", "randomReddit.candidates.v2", "randomReddit.thin.v2"].forEach(k => localStorage.removeItem(k)); } catch {} // older lists were biased to a few years
 const OLD_NSFW_KEY = "randomReddit.hideNsfw";   // old checkbox (migrated)
 const FILTER_KEY = "randomReddit.filter";       // old single list (migrated)
 const CONTENT_KEY = "randomReddit.content", MEDIA_KEY = "randomReddit.media";
@@ -329,7 +327,7 @@ let gen = 0, lastProgress = Date.now();
 const loadingBy = {};
 const loadingNow = () => loadingBy[filterGen] || 0;
 let filterGen = 0;          // bumped on every filter change: anything loaded before it is discarded
-let content = "all";        // all | meme | anime | dog | cat | animal | twitter | archive
+let content = "all";        // all | meme | anime | dog | cat | animal | twitter
 let media = "mix";          // mix (image + GIF) | image | gif | video (with sound)
 let nsfwMode = "show";      // show | hide | only
 const seen = new Set();
@@ -340,9 +338,6 @@ const seen = new Set();
 //   reddit: id = file name on i.redd.it   → https://i.redd.it/{id} (a .gif animates as is)
 //   vreddit: id = v.redd.it video id      → its HLS playlist (video + sound), played with controls
 const keyOf = (c) => c.kind + ":" + c.id;
-// Archive β: c.wb = capture time, c.orig = the URL as captured. The live file is tried first;
-// if it is gone, the Internet Archive's own copy (c.useWb).
-const wbCopy = (c) => `https://web.archive.org/web/${c.wb}id_/${c.orig}`;
 //   twimg:   id = Twitter image id         → https://pbs.twimg.com/media/{id}?format={fmt}&name=medium
 //   twvid:   id = path on video.twimg.com  → the mp4 (with sound), played with controls
 //   twgif:   id = Twitter GIF id           → https://video.twimg.com/tweet_video/{id}.mp4 (silent loop)
@@ -351,16 +346,16 @@ const isSoundVideo = (c) => isVReddit(c) || c.kind === "twvid";
 const isVideo = (c) => (c.kind === "imgur" && c.anim) || c.kind === "twgif" || isSoundVideo(c);
 const twGif = (c) => `https://video.twimg.com/tweet_video/${c.id}.mp4`;
 const twImg = (c, name) => `https://pbs.twimg.com/media/${c.id}?format=${c.fmt || "jpg"}&name=${name}`;
-const srcOf = (c) => c.useWb ? wbCopy(c) : c.kind === "reddit" ? `https://i.redd.it/${c.id}`
+const srcOf = (c) => c.kind === "reddit" ? `https://i.redd.it/${c.id}`
   : c.kind === "twimg" ? twImg(c, "medium") : c.kind === "twvid" ? `https://video.twimg.com/${c.id}` : c.kind === "twgif" ? twGif(c)
   : isVReddit(c) ? (c.hls || `https://v.redd.it/${c.id}/HLSPlaylist.m3u8`)
   : isVideo(c) ? `https://i.imgur.com/${c.id}.mp4` : `https://i.imgur.com/${c.id}h.jpg`;
-const fullOf = (c) => c.useWb ? wbCopy(c) : c.kind === "reddit" ? `https://i.redd.it/${c.id}`
+const fullOf = (c) => c.kind === "reddit" ? `https://i.redd.it/${c.id}`
   : c.kind === "twimg" ? twImg(c, "orig") : c.kind === "twvid" ? `https://video.twimg.com/${c.id}` : c.kind === "twgif" ? twGif(c)
   : isVReddit(c) ? `https://v.redd.it/${c.id}`
   : isVideo(c) ? `https://i.imgur.com/${c.id}.mp4` : `https://i.imgur.com/${c.id}.jpg`;
 const PLAY_THUMB = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect width="40" height="40" fill="#333"/><path d="M15 12l14 8-14 8z" fill="#bbb"/></svg>');
-const thumbOf = (c) => c.useWb && c.kind === "twimg" ? wbCopy(c) : c.kind === "reddit" ? `https://i.redd.it/${c.id}`
+const thumbOf = (c) => c.kind === "reddit" ? `https://i.redd.it/${c.id}`
   : c.kind === "twimg" ? twImg(c, "thumb") : c.kind === "twvid" ? PLAY_THUMB
   : c.kind === "twgif" ? `https://pbs.twimg.com/tweet_video_thumb/${c.id}.jpg`
   : isVReddit(c) ? (c.thumb || PLAY_THUMB) : `https://i.imgur.com/${c.id}b.jpg`;
@@ -368,7 +363,7 @@ const thumbOf = (c) => c.useWb && c.kind === "twimg" ? wbCopy(c) : c.kind === "r
 // ===== persistence: keep unshown candidate IDs (not images) across reloads =====
 function saveCandidates() {
   try {
-    const strip = (c) => ({ kind: c.kind, id: c.id, anim: !!c.anim, date: c.date ? +c.date : null, sub: c.sub, post: c.post, title: c.title, nsfw: c.nsfw, hls: c.hls, fb: c.fb, thumb: c.thumb, fmt: c.fmt, wb: c.wb, orig: c.orig });
+    const strip = (c) => ({ kind: c.kind, id: c.id, anim: !!c.anim, date: c.date ? +c.date : null, sub: c.sub, post: c.post, title: c.title, nsfw: c.nsfw, hls: c.hls, fb: c.fb, thumb: c.thumb, fmt: c.fmt });
     // pool is grouped by moment: shuffle it so the restored list is already well mixed
     const rest = pool.filter(c => !c.restored);
     for (let i = rest.length - 1; i > 0; i--) {
@@ -388,7 +383,7 @@ function restoreCandidates() {
       if (seen.has(keyOf(c)) || seen.has("v:" + keyOf(c)) || !allowed(c)) continue;
       seen.add(keyOf(c));
       const date = c.date ? new Date(c.date) : null;
-      pool.push({ ...c, date, year: date ? date.getUTCFullYear() : -1, restored: true, useWb: false });
+      pool.push({ ...c, date, year: date ? date.getUTCFullYear() : -1, restored: true });
     }
   } catch {}
 }
@@ -465,7 +460,13 @@ async function queryWindow(prefix, after, before, extra = {}) {
       else if (q.subreddit && q.url) noParam.subUrl = true;
       else if (q.fields.includes("media")) noParam.media = true;
     }
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    if (!res.ok) {
+      let body = "";
+      try { body = (await res.text()).replace(/\s+/g, " ").slice(0, 80); } catch {}
+      const err = new Error(`HTTP ${res.status} ${body}`);
+      err.status = res.status;
+      throw err;
+    }
     const json = await res.json();     // body read is still covered by the abort timer
     const list = Array.isArray(json) ? json : (json && Array.isArray(json.data) ? json.data : []);
     return list;
@@ -493,10 +494,11 @@ const FIRST_YEAR = new Date(START * 1000).getUTCFullYear();
 const lastDay = () => Date.now() / 1000 - 86400;
 const YEARS = [];
 for (let y = FIRST_YEAR; y <= new Date(lastDay() * 1000).getUTCFullYear(); y++) YEARS.push(y);
+let lastApiErr = "";        // for ?debug
 let tune = {};              // "source|year" -> { n: extra prefix chars, span: days }
 try { tune = JSON.parse(localStorage.getItem(THIN_KEY) || "{}") || {}; } catch {}
-// Twitter periods learned before TW_SPAN0 existed started at a whole year (slow): start them over once
-if (!tune._tw2) { for (const k of Object.keys(tune)) if (k.includes("twimg.com")) delete tune[k]; tune._tw2 = 1; }
+// Twitter used to be searched by period (too heavy for the archive): forget what was learned then
+if (!tune._tw3) { for (const k of Object.keys(tune)) if (k.includes("twimg.com")) delete tune[k]; delete tune._tw2; tune._tw3 = 1; }
 const yearState = {};       // year -> { busy, fails, until }
 for (const y of YEARS) yearState[y] = { busy: 0, fails: 0, until: 0 };
 const stats = {};           // for ?debug
@@ -522,19 +524,62 @@ function tuneOf(source, year, extra = {}) {
   const base = source.includes("i.redd.it") ? 4 : 3;
   if (!(t.n >= 0 && t.n <= 6)) t.n = Math.max(0, base - (extra.subreddit ? 3 : 0) - (extra.over_18 ? 1 : 0));
   // busy i.redd.it years start with a shorter period; both adapt from there
-  if (!(t.span >= SPAN_MIN && t.span <= SPAN_MAX)) t.span = source.includes("twimg.com") ? TW_SPAN0
-    : source.includes("redd.it") && year >= 2018 ? 90 : SPAN_MAX;
+  if (!(t.span >= SPAN_MIN && t.span <= SPAN_MAX)) t.span = source.includes("redd.it") && year >= 2018 ? 90 : SPAN_MAX;
   return t;
+}
+const twNumeric = (source) => source.includes("_video/") && !source.includes("tweet_video");
+// the first characters of a Twitter id in a post URL (video ids: the first 1-2 digits)
+function twLeadOf(source, url) {
+  const rest = String(url || "").replace(/^https?:\/\/[^/]+/, "").slice(new URL(source).pathname.length);
+  if (!twNumeric(source)) return /^[A-Za-z0-9_-]/.test(rest) ? rest[0] : null;
+  const m = /^(\d+)\//.exec(rest);
+  return m ? (m[1].length >= 19 ? m[1].slice(0, 2) : m[1][0]) : null;
+}
+async function queryTwitter(source, year, extra) {
+  const tag = extra.over_18 ? "|nsfw" : "";
+  const t = tune[source + "|tw" + tag] || (tune[source + "|tw" + tag] = {});
+  if (!(t.n >= 0 && t.n <= 4)) t.n = 1;               // characters added after the first one(s)
+  if (!(t.floor >= 0 && t.floor <= 4)) t.floor = 0;   // fewer than this timed out before
+  const learned = ((tune._twLeads = tune._twLeads || {})[source] = tune._twLeads[source] || {});
+  // a first character known to belong to this year (mostly), else any
+  const known = Object.keys(learned[year] || {});
+  const leads = twNumeric(source) ? TW_LEADS_NUM : TW_LEADS_KEY;
+  const lead = known.length && Math.random() < 0.85 ? known[Math.floor(Math.random() * known.length)]
+    : leads[Math.floor(Math.random() * leads.length)];
+  const prefix = source + lead + randChars(t.n, twNumeric(source) ? "0123456789" : TW_KEY_ALPHA);
+  const t0 = Date.now();
+  stat(year, "req");
+  try {
+    const list = await queryWindow(prefix, START, Math.floor(lastDay()), extra);
+    stat(year, "ms", Date.now() - t0); stat(year, "ok");
+    if (list.length >= 100) t.n++;                   // a full page: narrower next time
+    else if (list.length < 30) t.n--;                // too few: wider
+    for (const post of list) {
+      const l = post && post.created_utc && twLeadOf(source, post.url);
+      if (l) { const y = new Date(post.created_utc * 1000).getUTCFullYear(); (learned[y] = learned[y] || {})[l] = 1; }
+    }
+    return list;
+  } catch (e) {
+    lastApiErr = `${prefix.replace(/^https:\/\//, "")}: ${e && e.name === "AbortError" ? "timeout (no answer in 12s)" : (e && e.message) || e}`;
+    const st = e && e.status;
+    if ((e && e.name === "AbortError") || st >= 500 || st === 422 || st === 408) {
+      stat(year, e.name === "AbortError" ? "slow" : "err");
+      t.floor = Math.min(4, Math.max(t.floor, t.n + 1));   // too heavy: narrower, and never this wide again
+      if (Date.now() - t0 > 2500) e.heavy = true;
+    } else stat(year, "err");
+    throw e;
+  } finally {
+    t.n = Math.max(t.floor, Math.min(4, t.n));
+    try { localStorage.setItem(THIN_KEY, JSON.stringify(tune)); } catch {}
+  }
 }
 async function querySource(source, year) {
   const extra = requestExtra();
+  if (source.includes("twimg.com")) return queryTwitter(source, year, extra);
   const t = tuneOf(source, year, extra);
   const y0 = Math.max(START, Date.UTC(year, 0, 1) / 1000,
     source.includes("v.redd.it") ? VIDEO_FROM : source.includes("i.redd.it") ? REDDIT_FROM
     : source.includes("tweet_video") ? TW_GIF_FROM : source.includes("video.twimg") ? TW_VIDEO_FROM : 0);
-  // Twitter ids are not random (they start with the time), so adding random characters
-  // would just miss: ask for the plain prefix and only make the period shorter instead
-  const noThin = source.includes("twimg.com");
   const y1 = Math.min(lastDay(), Date.UTC(year + 1, 0, 1) / 1000);
   if (y1 - y0 < 86400) return [];
   const span = Math.min(y1 - y0, t.span * 86400);
@@ -543,18 +588,24 @@ async function querySource(source, year) {
   const t0 = Date.now();
   stat(year, "req");
   try {
-    const list = await queryWindow(source + (noThin ? "" : randChars(t.n, alphabet)), after, Math.floor(after + span), extra);
+    const list = await queryWindow(source + randChars(t.n, alphabet), after, Math.floor(after + span), extra);
     stat(year, "ms", Date.now() - t0); stat(year, "ok");
     // a full page means the results stopped early in the period: thin more next time
-    if (noThin) { if (list.length >= 100) t.span /= 2; else if (list.length < 30) t.span *= 1.5; }
-    else if (list.length >= 100) t.n++;
+    if (list.length >= 100) t.n++;
     else if (list.length < 30 && t.span >= SPAN_MAX) t.n--;
     else if (list.length < 30) t.span *= 1.5;      // too few: look at a longer period
     if (Date.now() - t0 < 4000 && list.length < 100) t.span *= 1.2;
     return list;
   } catch (e) {
-    if (e && e.name === "AbortError") {             // too slow: shorter period + narrower prefix
-      stat(year, "slow");
+    lastApiErr = `${year} ${source.replace(/^https:\/\//, "")}: ${e && e.name === "AbortError" ? "timeout (no answer in 12s)" : (e && e.message) || e}`;
+    // Too slow: shorter period + narrower prefix. The archive itself may also give up and answer
+    // with an error (5xx / 422 / 408), sometimes without the header that lets this page read it
+    // (then fetch only says it failed): treated the same way.
+    const st = e && e.status, waited = Date.now() - t0;
+    // a quick refusal is an outage (normal back-off); an error after a long wait is a heavy query
+    if (e && (e.name === "AbortError" || ((st >= 500 || st === 422 || st === 408 || e.name === "TypeError") && waited > 2500))) e.heavy = true;
+    if ((e && e.name === "AbortError") || st >= 500 || st === 422 || st === 408 || (e && e.name === "TypeError")) {
+      stat(year, e && e.name === "AbortError" ? "slow" : "err");
       t.span /= 2.5;
       if (t.span < SPAN_MIN * 4) t.n++;
     } else stat(year, "err");
@@ -590,8 +641,6 @@ function pickYear() {
 // One refill = one request: one source for one year. A slow source (busy years on i.redd.it)
 // then holds up only itself, never the others.
 function sourcesFor(year) {
-  if (content === "archive") return (media === "image" ? [TW_IMG] : media === "gif" ? [TW_GIF]
-    : media === "video" ? TW_VIDS : [TW_IMG, TW_IMG, TW_GIF]).map(strip);
   if (content === "twitter") return media === "image" ? [TW_IMG] : media === "gif" ? [TW_GIF]
     : media === "video" ? TW_VIDS : [TW_IMG, TW_IMG, TW_GIF];     // images are more common
   if (media === "video") return ["https://v.redd.it/"];
@@ -599,91 +648,7 @@ function sourcesFor(year) {
   return SOURCES.filter(s => s.includes("redd.it") ? Date.UTC(year + 1, 0, 1) / 1000 > REDDIT_FROM
                                                    : !s.startsWith("http:") || year < 2017);
 }
-// ----- Archive β: one refill = one random page of the CDX list for one prefix -----
-const wbStat = { req: 0, err: 0, last: "", pages: {} };
-let wbPages = {};
-try { wbPages = JSON.parse(localStorage.getItem(WB_PAGES_KEY) || "{}") || {}; } catch {}
-async function wbFetch(params) {
-  const ctrl = new AbortController();
-  inflight.add(ctrl);
-  const t = setTimeout(() => ctrl.abort(), WB_TIMEOUT);
-  try {
-    wbStat.req++;
-    const res = await fetch(`${WB_CDX}?${new URLSearchParams(params)}`, { signal: ctrl.signal });
-    if (res.status === 429) {
-      apiCooldownUntil = Math.max(apiCooldownUntil, Date.now() + resetSeconds(res.headers.get("Retry-After")) * 1000);
-      throw new Error("rate limited (429)");
-    }
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return await res.text();
-  } finally {
-    clearTimeout(t);
-    inflight.delete(ctrl);
-  }
-}
-async function wbNumPages(prefix) {
-  const k = wbPages[prefix];
-  if (k && k.n > 0 && Date.now() - k.t < 86400000) return k.n;
-  const n = parseInt(await wbFetch({ url: prefix, matchType: "prefix", showNumPages: "true", pageSize: "1" }), 10);
-  if (!(n > 0)) throw new Error("no pages");
-  wbPages[prefix] = { n, t: Date.now() };
-  try { localStorage.setItem(WB_PAGES_KEY, JSON.stringify(wbPages)); } catch {}
-  return n;
-}
-// Twitter video ids are snowflakes: they carry the time the video was posted
-function snowflakeDate(id) {
-  try { return /^\d{15,20}$/.test(id) ? new Date(Number((BigInt(id) >> 22n) + 1288834974657n)) : null; } catch { return null; }
-}
-async function refillArchive() {
-  if (nsfwMode !== "show") { await sleep(1000); return; }   // the archive knows nothing about NSFW
-  const fg = filterGen;
-  // a kind (images / GIFs / …) that has nothing waiting goes first, so one page can't fill the pool alone
-  const all = sourcesFor(0), have = new Set(pool.map(c => c.wbSrc));
-  const missing = all.filter(x => !have.has(x));
-  const list = missing.length ? missing : all;
-  const prefix = list[Math.floor(Math.random() * list.length)];
-  let text;
-  try {
-    const n = await wbNumPages(prefix);
-    const page = Math.floor(Math.random() * n);
-    wbStat.pages[prefix] = n;
-    text = await wbFetch({ url: prefix, matchType: "prefix", fl: "timestamp,original,statuscode", page: String(page), pageSize: "1" });
-  } catch (e) {
-    wbStat.err++;
-    wbStat.last = e && e.name === "AbortError" ? "timeout" : String((e && e.message) || e);
-    apiFails++;
-    apiCooldownUntil = Math.max(apiCooldownUntil, Date.now() + Math.min(60, 2 ** apiFails) * 1000);
-    return;
-  }
-  apiFails = 0;
-  wbStat.err = 0;
-  let fresh = [];
-  const dup = new Set();
-  for (const line of text.split("\n")) {
-    const [ts, raw, code] = line.trim().split(/\s+/);
-    if (code !== "200" || !/^\d{14}$/.test(ts || "") || !raw) continue;
-    const orig = raw.replace(/^(https?:\/\/[^/:]+):\d+/i, "$1");
-    const ref = parseUrl(orig);
-    if (!ref || !["twimg", "twvid", "twgif"].includes(ref.kind)) continue;
-    const key = keyOf(ref);
-    if (seen.has(key) || dup.has(key)) continue;
-    dup.add(key);
-    const date = (ref.kind === "twvid" && snowflakeDate(ref.id.split("/")[1]))
-      || new Date(Date.UTC(+ts.slice(0, 4), +ts.slice(4, 6) - 1, +ts.slice(6, 8)));
-    const c = { ...ref, date, year: date.getUTCFullYear(), sub: "", post: null, title: "", nsfw: null, wb: ts, orig, wbSrc: prefix };
-    if (allowed(c)) fresh.push(c);
-  }
-  for (let i = fresh.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [fresh[i], fresh[j]] = [fresh[j], fresh[i]];
-  }
-  fresh = fresh.slice(0, WB_PER_PAGE);
-  for (const c of fresh) { seen.add(keyOf(c)); stat(c.year, "posts"); }
-  if (fg !== filterGen) return;
-  pool.push(...fresh);
-}
 async function refillPool() {
-  if (content === "archive") return refillArchive();
   const fg = filterGen;
   const year = pickYear();
   if (year == null) { await sleep(300); return; }
@@ -697,6 +662,15 @@ async function refillPool() {
       posts = await querySource(source, year);
     } catch (e) {
       const limited = Date.now() < apiCooldownUntil;
+      if (e && e.heavy && !limited && (apiFails < 2 || content !== "all")) {
+        // maybe the archive is up and only this query was too heavy: retry this year soon with the
+        // shorter period, without the long back-off. Under All only for the first failures in a row:
+        // a full outage looks the same from here, and the random-ID fallback only runs while waiting.
+        // (Other settings have no fallback; with failures they still ask one request at a time.)
+        apiFails++;
+        ys.until = Date.now() + 1500;
+        return;
+      }
       // maybe only this year is slow: pause this year (growing), keep trying the others
       ys.fails++;
       ys.until = Date.now() + Math.min(120, 3 * 2 ** ys.fails) * 1000;
@@ -750,8 +724,7 @@ let refillGen = 0;
 function kickRefill() {
   const busy = [...refills].pop() || null;
   if (refillGen !== filterGen) { refills.clear(); refillGen = filterGen; }
-  // archive seems down: one request at a time (and always one at a time for the Internet Archive)
-  const limit = apiFails >= 2 || content === "archive" ? 1 : MAX_REFILLS;
+  const limit = apiFails >= 2 ? 1 : MAX_REFILLS;   // archive seems down: one request at a time
   if (refills.size >= limit || Date.now() < apiCooldownUntil) return busy;
   const f = refillPool().catch(() => {}).finally(() => refills.delete(f));
   refills.add(f);
@@ -787,10 +760,6 @@ function takeMixed() {
 }
 function poolLow() {
   if (pool.length < POOL_LOW) return true;
-  if (content === "archive" && pool.length < 300) {   // every kind of the setting should have some waiting
-    const have = new Set(pool.map(c => c.wbSrc));
-    if (sourcesFor(0).some(x => !have.has(x))) return true;
-  }
   if (pool.length >= 150) return false;       // plenty waiting: don't keep asking just for more years
   return new Set(pool.map(c => c.year)).size < Math.min(MIN_YEARS, activeYears().length);
 }
@@ -916,12 +885,7 @@ function loadVideo(c) {
     v.play().catch(() => {});
   });
 }
-async function load(c) {
-  let r = await load1(c);
-  if (!r && c.wb && !c.useWb) { c.useWb = true; r = await load1(c); }   // gone: the archived copy
-  return r;
-}
-function load1(c) {
+function load(c) {
   if (isVideo(c)) return loadVideo(c);
   return new Promise((resolve) => {
     const img = new Image();
@@ -1019,17 +983,8 @@ setInterval(() => { if (!document.hidden && poolLow()) kickRefill(); }, 1000);
 addEventListener("pageshow", (e) => { if (e.persisted) { lastProgress = 0; watchdog(); } });
 
 // ===== loading gauge =====
-const LOADING_TEXT = "ローディング中……";
-function loadingMessage() {
-  if (content !== "archive") return LOADING_TEXT;
-  if (nsfwMode !== "show") return "Archive β には NSFW の情報がないため、NSFW を Show にしてください";
-  if (wbStat.err >= 2) return `Internet Archive に接続できません（${wbStat.last}）。再試行中……`;
-  return LOADING_TEXT;
-}
 function renderProgress() {
   if (loading.hidden) return;
-  const msg = loadingMessage();
-  if ($("loadingText").textContent !== msg) $("loadingText").textContent = msg;
   const have = Math.min(queue.length, need);
   // each found image fills one step; within a step the bar creeps forward as candidates are checked
   const creep = 1 - Math.exp(-(checked - checkedAtStage) / 40);
@@ -1110,7 +1065,6 @@ function show(c, fromHistory = false) {
     : A(`https://imgur.com/${c.id}`, `imgur.com/${c.id}`)];
   if (c.date) parts.push(esc(c.date.toISOString().slice(0, 10)));
   if (c.post) parts.push(A(c.post, `r/${c.sub}`));
-  if (c.wb) parts.push(A(`https://web.archive.org/web/${c.wb}/${c.orig}`, c.useWb ? "archive copy" : "archive"));
   linkBox.innerHTML = parts.join(" · ");
   if (drawer.classList.contains("open")) renderHistory();
 }
@@ -1160,14 +1114,13 @@ function onQueueChanged() {
 // Image / Video: mix = still images + GIFs, gif = silent animated loops, video = videos with sound.
 // NSFW: Hide = only posts the archive marked over_18 === false (unknown ones hidden too);
 // only = over_18 === true.
-const contentOk = (c) => content === "archive" ? !!c.wb && ["twimg", "twvid", "twgif"].includes(c.kind)
-  : content === "twitter" ? ["twimg", "twvid", "twgif"].includes(c.kind)
+const contentOk = (c) => content === "twitter" ? ["twimg", "twvid", "twgif"].includes(c.kind)
   : SUB_SETS[content] ? SUB_SETS[content].has(String(c.sub || "").toLowerCase()) : true;
 const mediaOk = (c) => media === "video" ? isSoundVideo(c) : isSoundVideo(c) ? false
   : media === "gif" ? !!c.anim : media === "image" ? !c.anim : true;
 const nsfwOk = (c) => nsfwMode === "hide" ? c.nsfw === false : nsfwMode === "only" ? c.nsfw === true : true;
 const allowed = (c) => contentOk(c) && mediaOk(c) && nsfwOk(c);
-const CONTENTS = ["all", "meme", "anime", "dog", "cat", "animal", "twitter", "archive"];
+const CONTENTS = ["all", "meme", "anime", "dog", "cat", "animal", "twitter"];
 const MEDIAS = ["mix", "image", "gif", "video"];
 const NSFW_MODES = ["show", "hide", "only"];
 function initFilter() {
@@ -1343,11 +1296,14 @@ if (/[?&#]debug/.test(location.href)) {
   document.body.append(box);
   setInterval(() => {
     const rows = [`${content} / ${media} / nsfw ${nsfwMode}   queue ${queue.length}  loading ${loadingNow()}`
-      + (content === "archive" ? `\narchive req ${wbStat.req} err ${wbStat.err} ${wbStat.last}  pages ${JSON.stringify(wbStat.pages)}` : ""),
+      + (lastApiErr ? "\nlast error: " + (lastApiErr.match(/.{1,56}/g) || []).join("\n  ") : ""),
       "year  req slow err   ms posts fail hit shown pool  span/n (sources in use)"];
     for (const y of YEARS) {
       const s = stats[y] || {}, p = pool.filter(c => c.year === y).length;
-      const sp = [...new Set(sourcesFor(y))].map(src => { const t = tune[src + "|" + y]; return t ? t.span + "d/" + t.n : "-"; }).join(" ");
+      const sp = [...new Set(sourcesFor(y))].map(src => {
+        if (src.includes("twimg.com")) { const t = tune[src + "|tw"]; return Object.keys(((tune._twLeads || {})[src] || {})[y] || {}).join("") + "/" + (t ? t.n : "-"); }
+        const t = tune[src + "|" + y]; return t ? t.span + "d/" + t.n : "-";
+      }).join(" ");
       const ms = s.ok ? Math.round(s.ms / s.ok) : "-";   // average answer time of the archive
       rows.push([y, s.req || 0, s.slow || 0, s.err || 0, ms, s.posts || 0, s.fail || 0, s.hit || 0, s.shown || 0, p].map((v, i) => String(v).padStart(i === 4 ? 5 : 4)).join(" ") + "  " + sp);
     }
